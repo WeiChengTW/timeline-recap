@@ -83,12 +83,16 @@ async function addPhotos(files, plan) {
   await Promise.all(Array.from({ length: 8 }, async () => {
     while (i < list.length) {
       const f = list[i++], key = `${f.name}|${f.size}|${f.lastModified}`;
-      if (performance.now() - last > 200) { last = performance.now(); const left = Math.ceil((last - T0) / i * (list.length - i) / 1000); toast(`正在讀取照片的時間和位置 ${i} / ${list.length}` + (last - T0 > 1000 ? `，大約再 ${left} 秒` : '')); }
+      if (performance.now() - last > 200) { last = performance.now(); const left = Math.ceil((last - T0) / i * (list.length - i) / 1000); if (last - T0 > 400) { // 很快就讀完的不用跳視窗
+          $('#wtT').textContent = '正在讀取時間和位置'; $('#bar').value = i / list.length; $('#waited').textContent = `${i} / ${list.length} 張，大約再 ${left} 秒`; waitFrom = 0;
+          if (!$('#wait').open) $('#wait').showModal();
+        } }
       if (had.has(key)) continue; had.add(key);
       const x = await readShot(f).catch(() => null);
       x ? got.push({ ...x, key, file: f }) : noDate++;
     }
   }));
+  $('#wait').close();
   const placed = got.filter(p => p.lat != null).length, start = !raw || byPhoto || plan;
   if (start && !placed && !photos.length) throw new Error(noPlace());
   photos.push(...got);
@@ -342,8 +346,8 @@ function onlyList() {
 
 // ---------- 照片與配樂 ----------
 let waitFrom = 0;
-const waited = () => { const s = Math.round((Date.now() - waitFrom) / 1000); $('#waited').textContent = s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`; };
-setInterval(() => { if ($('#wait').open) waited(); }, 1000);
+const waited = () => { const s = Math.round((Date.now() - waitFrom) / 1000); $('#wtT').textContent = 'iPhone 正在準備照片'; $('#bar').removeAttribute('value'); $('#waited').textContent = `已經等了 ${s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`}。等太久的話，按「重新來過」，改選 50 張以內。`; };
+setInterval(() => { if (waitFrom && $('#wait').open) waited(); }, 1000);
 $('#waitStop').onclick = () => location.reload(); // 網頁沒辦法叫 iPhone 停止複製，重新載入才會放掉
 for (const f of $$('.pics')) {
   if (android) f.removeAttribute('accept'); // Android 的相簿選擇器會拿掉位置，不限類型才會開檔案總管

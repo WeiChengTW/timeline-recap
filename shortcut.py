@@ -29,6 +29,8 @@ actions = [
         'Value': {'WFActionParameterFilterPrefix': 1, 'WFContentPredicateBoundedDate': False, 'WFActionParameterFilterTemplates': [
             row('Date Taken', 1003, {'Date': ref(out('from', 'Dates')), 'AnotherDate': ref(out('to', 'Dates'))}),
             row('Is a Screenshot', 4, {'Bool': False, 'Unit': 4})]}}),
+    act('count', 'n', WFCountType='Items', WFInput=ref(out('pics', 'Photos')), Input=ref(out('pics', 'Photos'))),
+    act('notification', WFNotificationActionTitle='旅行回顧', WFNotificationActionBody=text('找到 ', out('n', 'Count'), ' 張照片，正在讀取時間和位置。讀完會自動打開網站。')),
     act('repeat.each', GroupingIdentifier=uid('loop'), WFControlFlowMode=0, WFInput=ref(out('pics', 'Photos'))),
     act('properties.images', 'taken', WFInput=ref(item), WFContentItemPropertyName='Date Taken'),
     act('format.date', 'iso', WFDate=text(out('taken', 'Date Taken')), WFDateFormatStyle='ISO 8601', WFISO8601IncludeTime=True),
