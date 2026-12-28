@@ -6,7 +6,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 25Q16 0 29 25' fill='none' stroke='%23ff8a3d' stroke-width='5' stroke-linecap='round'/></svg>">
 <link rel="stylesheet" href="vendor/fonts/900.css">
 <link rel="stylesheet" href="vendor/ui-font/wght.css">
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="app.css?v=2">
 <body class="empty" data-tab="trips">
 
 <section id="trips" aria-label="行程">
@@ -134,7 +134,7 @@
   <p data-for="android desk">選幾張去過的地方的照片，網站會依拍攝時間和位置，排成一站一站的旅行。</p>
   <p class="promise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span><b>只讀時間和位置，不使用照片內容</b>照片不會上傳，也不會保存。影片裡預設不會出現你的照片。</span></p>
   <section id="short" data-for="iphone">
-    <a class="btn" href="TravelRecap.shortcut" download>安裝捷徑（只要一次）</a>
+    <a class="btn" href="TravelRecap.shortcut?v=2" download="TravelRecap.shortcut">安裝捷徑（只要一次）</a>
     <label>哪段時間的照片<select id="when"></select></label>
     <div class="two" id="whenDays" hidden><label>從<input type="date" id="whenFrom"></label><label>到<input type="date" id="whenTo"></label></div>
     <label>詳細程度<select id="detail">
@@ -184,4 +184,4 @@
 <dialog id="done" aria-label="匯出完成"><div id="result"></div><p></p><div class="acts"><button class="btn main" id="share" hidden>存到相簿或分享</button><a class="btn main">下載</a><button class="btn" id="back" autofocus>回到編輯</button></div></dialog>
 <div id="drop" hidden>放開就會匯入這個檔案</div>
 <div id="toast" role="alert" hidden></div>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
