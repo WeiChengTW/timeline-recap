@@ -1,7 +1,8 @@
 // node test.mjs [Timeline.json]：核心邏輯自我檢查
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { parseTimeline, repair, buildTrips, adminOf } from './core.js';
+import { parseTimeline, segments, merge, repair, buildTrips, adminOf } from './core.js';
+import { findBeat } from './beat.js';
 const admin = JSON.parse(fs.readFileSync(new URL('./data/admin1.json', import.meta.url)));
 assert.equal(adminOf({ lat: 22.99, lng: 120.2 }, admin).n, '臺南市');
 assert.equal(adminOf({ lat: 26.2, lng: 127.7 }, admin).c, 'JP');
@@ -31,6 +32,22 @@ assert.equal(repair(jumpy).path.length, 3);
 const android = parseTimeline({ semanticSegments: [{ startTime: '2026-01-01T00:00:00.000+08:00', endTime: '2026-01-01T01:00:00.000+08:00', visit: { hierarchyLevel: 0, topCandidate: { semanticType: 'HOME', placeLocation: { latLng: '25.0°, 121.5°' } } } }] });
 assert.equal(android.visits[0].lng, 121.5);
 assert.throws(() => parseTimeline({ foo: 1 }));
+// 舊版 Takeout；和新格式重疊時以新格式為準
+const E7 = (lat, lng) => ({ latitudeE7: Math.round(lat * 1e7), longitudeE7: Math.round(lng * 1e7) }), dur = (d, a, b) => ({ startTimestamp: `2022-05-0${d}T${a}:00:00Z`, endTimestamp: `2022-05-0${d}T${b}:00:00Z` });
+const old = segments({ timelineObjects: [{ placeVisit: { location: { ...E7(25.04, 121.56), semanticType: 'TYPE_HOME' }, duration: dur(1, '00', '03') } },
+  { activitySegment: { startLocation: E7(25.04, 121.56), endLocation: E7(22.99, 120.2), duration: dur(1, '03', '07'), distance: 300000, activityType: 'MOTORCYCLING' } }, { placeVisit: { location: E7(22.99, 120.2), duration: dur(1, '07', '12') } }] });
+const past = buildTrips(repair(parseTimeline(merge([old, old, sample]))), admin, { ...opt, from: '2022-01-01', to: '2022-12-31' });
+assert.deepEqual(past.legs.map(l => [l.to.name, l.vehicle]), [['台南', 'moto']]);
+assert.equal(merge([old, [{ startTime: '2022-01-01T00:00:00Z', endTime: '2022-01-01T01:00:00Z' }]]).length, 1);
+assert.throws(() => segments({ locations: [] }), /zip/);
+// 節拍：帶雜音、反拍小鼓與 8 分音符 hi-hat 的合成鼓組
+for (const [bpm, off] of [[97, .31], [128, .12], [150.5, .2]]) {
+  const rate = 24000, x = new Float32Array(rate * 60), T = 60 / bpm; let r = 1;
+  const rnd = () => (r = r * 16807 % 2147483647) / 1073741823 - 1;
+  for (let i = 0; i < x.length; i++) { const s = i / rate - off, b = Math.floor(s / T), u = s - b * T, h = s - Math.floor(s / T * 2) * T / 2; x[i] = rnd() * .02 + (s < 0 ? 0 : Math.sin(330 * u) * Math.exp(-u * 18) * .8 + (b % 2 ? rnd() * Math.exp(-u * 25) * .3 : 0) + rnd() * Math.exp(-h * 90) * .1); }
+  const g = findBeat(x, rate), last = off + Math.floor((60 - off) / T) * T, miss = ((last - g.phase) / g.period % 1 + 1) % 1; // 一分鐘後還踩在拍上
+  assert.ok(Math.abs(60 / g.period - bpm) < .3 && Math.min(miss, 1 - miss) * g.period < .04, `${bpm} → ${60 / g.period}，誤差 ${miss}`);
+}
 console.log('ok');
 if (process.argv[2]) {
   const raw = parseTimeline(JSON.parse(fs.readFileSync(process.argv[2]))), data = repair(raw);

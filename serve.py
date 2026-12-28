@@ -7,6 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 class H(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'}
+    def send_head(self):  # 只接受本機網址，擋掉惡意網頁用 DNS rebinding 讀這個資料夾
+        if self.headers.get('Host') not in (f'127.0.0.1:{port}', f'localhost:{port}'): return self.send_error(403)
+        return super().send_head()
     def end_headers(self):
         self.send_header('Cache-Control', 'no-cache')
         super().end_headers()

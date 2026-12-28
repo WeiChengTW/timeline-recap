@@ -24,11 +24,13 @@
   <section id="welcome">
     <h1>這一年，<br>你去了哪裡？</h1>
     <p>放進 Google 地圖的 Timeline.json，做成一支年度回顧影片。</p>
-    <label class="btn main"><input type="file" class="file" >選擇 Timeline.json</label>
+    <label class="btn main"><input type="file" class="file" multiple>選擇 Timeline.json</label>
+    <button class="btn" id="sample">先用範例試試</button>
     <p class="hint">檔案只在你的裝置上讀取，不會上傳。地圖圖片會從 EOX 下載，對方會知道你看了哪些區域。</p>
     <details><summary>怎麼取得這個檔案</summary>
       <p>iPhone：Google 地圖、個人頭像、設定、位置資訊和隱私權、匯出時間軸資料</p>
-      <p>Android：手機設定、位置資訊、定位服務、時間軸、匯出時間軸資料</p></details>
+      <p>Android：手機設定、位置資訊、定位服務、時間軸、匯出時間軸資料</p>
+      <p>以前從 Google Takeout 下載的：直接選整個 zip，或一次選取多個每月的 JSON 檔</p></details>
   </section>
   <div id="strip" role="slider" tabindex="0" aria-label="影片時間軸" aria-valuemin="0"><svg aria-hidden="true"></svg></div>
   <div id="player">
@@ -41,55 +43,60 @@
 
 <aside id="panel" aria-label="設定">
   <div id="groups">
-    <details open><summary>標題與畫面</summary><div>
+    <details name="set" open><summary>標題與畫面</summary><div>
       <label>標題<input type="text" data-opt="title" maxlength="24"></label>
       <fieldset data-seg="style"><legend>地圖</legend></fieldset>
       <fieldset data-seg="route"><legend>路線</legend></fieldset>
       <label class="range">線條粗細<output data-out="line"></output><input type="range" data-opt="line" min="0.5" max="2.5" step="0.1"></label>
+      <fieldset data-seg="paint"><legend>線條顏色</legend></fieldset>
+      <label id="oneColor">選擇顏色<input type="color" data-opt="color"></label>
       <fieldset data-seg="icon"><legend>交通工具圖示</legend></fieldset>
     </div></details>
-    <details><summary>節奏</summary><div>
-      <label class="range">每段移動的時間<output data-out="legSec"></output><input type="range" data-opt="legSec" min="0.3" max="3" step="0.1"></label>
-      <label class="check"><input type="checkbox" data-opt="intro">從地球俯衝進場</label>
-      <label class="check"><input type="checkbox" data-opt="stats">片尾顯示年度統計</label>
-    </div></details>
-    <details><summary>照片</summary><div>
-      <p class="hint">照片會依拍攝時間放到當時停留的地點，每站最多 3 張。點一下縮圖可以移除。</p>
-      <ul id="photoList"></ul>
-      <label class="btn"><input type="file" id="photos" accept="image/*" multiple>加入照片</label>
-      <p id="photoMsg" class="hint" role="status"></p>
-    </div></details>
-    <details id="sound"><summary>配樂</summary><div>
+    <details name="set" id="sound"><summary>配樂<span data-hint="music"></span></summary><div>
       <label class="btn"><input type="file" id="music" accept="audio/*">上傳音樂</label>
       <p id="musicMsg" class="hint" role="status">MP3、M4A 或 WAV。檔案只在你的裝置上處理。</p>
       <div id="mix" hidden>
         <div id="wave" role="slider" tabindex="0" aria-label="從歌曲的哪裡開始" aria-valuemin="0"><canvas></canvas></div>
         <p class="hint">拖動亮起的區段，選擇要用歌曲的哪一段。</p>
+        <label class="check"><input type="checkbox" data-opt="onBeat"><span>跟著節拍抵達每個地點<small id="bpm"></small></span></label>
         <label class="range">音量<output data-out="vol"></output><input type="range" data-opt="vol" min="0" max="100" step="5"></label>
         <label class="range">淡入<output data-out="fadeIn"></output><input type="range" data-opt="fadeIn" min="0" max="5" step="0.5"></label>
         <label class="range">淡出<output data-out="fadeOut"></output><input type="range" data-opt="fadeOut" min="0" max="5" step="0.5"></label>
         <button class="btn quiet" id="noMusic">移除音樂</button>
       </div>
     </div></details>
-    <details><summary>地點名稱</summary><div>
+    <details name="set"><summary>節奏<span data-hint="pace"></span></summary><div>
+      <label class="range">每段移動的時間<output data-out="legSec"></output><input type="range" data-opt="legSec" min="0.2" max="3" step="0.05"></label>
+      <label class="check"><input type="checkbox" data-opt="intro">從地球俯衝進場</label>
+      <label class="check"><input type="checkbox" data-opt="stats">片尾顯示年度統計</label>
+    </div></details>
+    <details name="set"><summary>照片<span data-hint="photos"></span></summary><div>
+      <p class="hint">照片會依拍攝時間放到當時停留的地點，每站最多 3 張。點一下縮圖可以移除。</p>
+      <ul id="photoList"></ul>
+      <label class="btn"><input type="file" id="photos" accept="image/*" multiple>加入照片</label>
+      <p id="photoMsg" class="hint" role="status"></p>
+    </div></details>
+    <details name="set"><summary>地點名稱</summary><div>
       <label>住家顯示為<input type="text" data-opt="home" maxlength="16"></label>
       <p class="hint">改成你習慣的叫法。取消勾選，影片裡就不會標出這個地點。</p>
       <ul id="places"></ul>
     </div></details>
-    <details><summary>資料與旅行判定</summary><div>
+    <details name="set"><summary>資料與旅行判定</summary><div>
       <div class="two"><label>從<input type="date" data-opt="from"></label><label>到<input type="date" data-opt="to"></label></div>
       <label class="range">離家多遠才算一趟旅行<output data-out="awayKm"></output><input type="range" data-opt="awayKm" min="5" max="150" step="5"></label>
       <label class="range">至少停留多久才算到訪<output data-out="minStay"></output><input type="range" data-opt="minStay" min="10" max="360" step="10"></label>
       <label class="check"><input type="checkbox" data-opt="repair">修正 Google 的斷訊跳動與誤判的交通工具</label>
       <label class="check"><input type="checkbox" id="keep">把這份資料記在這台裝置，下次打開不用重選。公用電腦請不要勾。</label>
       <details id="fixes"><summary></summary><ul></ul></details>
-      <label class="btn"><input type="file" class="file" >換一個 Timeline.json</label>
+      <button class="btn" id="undo" hidden>還原手動修改</button>
+      <label class="btn"><input type="file" class="file" multiple>換一份時間軸</label>
     </div></details>
   </div>
   <footer>
     <div id="outOpts">
       <fieldset data-seg="ratio"><legend>比例</legend></fieldset>
-      <div class="two"><fieldset data-seg="pr"><legend>畫質</legend></fieldset><fieldset data-seg="fps"><legend>每秒格數</legend></fieldset></div>
+      <details id="more"><summary></summary><div class="two"><fieldset data-seg="pr"><legend>畫質</legend></fieldset><fieldset data-seg="fps"><legend>每秒格數</legend></fieldset></div></details>
+      <button class="btn" id="fit60" hidden>縮到 60 秒內，才放得進限時動態</button>
       <button class="btn main" id="export">匯出影片<small id="outInfo"></small></button>
       <button class="btn quiet" id="poster">只存統計海報</button>
     </div>

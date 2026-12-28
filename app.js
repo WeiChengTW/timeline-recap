@@ -1,17 +1,19 @@
-import { parseTimeline, repair, buildTrips } from './core.js';
+import { parseTimeline, segments, merge, repair, buildTrips } from './core.js';
+import { findBeat } from './beat.js';
+import { unzip } from './zip.js';
 import { Recap, loadAssets, vehicleSvg, tileUrl, COLORS, MONTHS } from './render.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const phone = matchMedia('(pointer: coarse)').matches;
 const RATIO = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080] };
-const VEH = { hsr: '高鐵', train: '火車', car: '汽車', bus: '公車', plane: '飛機', boat: '船' };
+const VEH = { hsr: '高鐵', train: '火車', car: '汽車', taxi: '計程車', bus: '公車', moto: '機車', bike: '單車', walk: '步行', plane: '飛機', boat: '船', cruise: '郵輪', camper: '露營車', truck: '貨車' };
 // 分段選項：[值, 文字, 圖示]
 const ratio = (r, h) => `<i style="--r:${r};--h:${h}"></i>`, thumb = l => `<img src="${tileUrl(l, 4, 6, 13)}" alt="">`;
 const SEG = {
   ratio: [['9:16', '9:16', ratio('9/16', 1)], ['4:5', '4:5', ratio('4/5', .9)], ['1:1', '1:1', ratio('1', .8)], ['16:9', '16:9', ratio('16/9', .6)]],
   pr: [['0.6666667', '720p'], ['1', '1080p'], ['2', '4K']], fps: [['30', '30'], ['60', '60']],
   style: [['satellite', '衛星空照', thumb('s2cloudless-2024')], ['night', '夜間燈光', thumb('blackmarble')]],
-  route: [['arc', '弧線'], ['track', '實際軌跡']], icon: [['auto', '依實際情況'], ['plane', '一律飛機']],
+  route: [['arc', '弧線'], ['track', '實際軌跡']], paint: [['multi', '彩色'], ['one', '單色']], icon: [['auto', '依實際情況'], ['plane', '一律飛機']],
 };
 for (const f of $$('[data-seg]')) {
   const k = f.dataset.seg, box = document.createElement('div');
@@ -19,8 +21,8 @@ for (const f of $$('[data-seg]')) {
   box.innerHTML = SEG[k].map(([v, text, pic = '']) => `<label><input type="radio" name="${k}" value="${v}" data-opt="${k}">${pic}${text}</label>`).join('');
   f.append(box);
 }
-const FMT = { awayKm: v => v + ' 公里', minStay: v => v < 60 ? v + ' 分鐘' : (v / 60).toFixed(1).replace('.0', '') + ' 小時', legSec: v => (+v).toFixed(1) + ' 秒', line: v => Math.round(v * 100) + '%', vol: v => v + '%', fadeIn: v => +v ? v + ' 秒' : '關', fadeOut: v => +v ? v + ' 秒' : '關' };
-const opt = { title: '', home: 'Home', style: 'satellite', route: 'arc', icon: 'auto', legSec: .8, intro: true, stats: true, ratio: '9:16', pr: '1', fps: '30', awayKm: 40, minStay: 60, repair: true, mergeKm: 45, from: '', to: '', only: '', line: 1, vol: 100, fadeIn: 0, fadeOut: 2.5 };
+const FMT = { awayKm: v => v + ' 公里', minStay: v => v < 60 ? v + ' 分鐘' : (v / 60).toFixed(1).replace('.0', '') + ' 小時', legSec: v => (+v).toFixed(2) + ' 秒', line: v => Math.round(v * 100) + '%', vol: v => v + '%', fadeIn: v => +v ? v + ' 秒' : '關', fadeOut: v => +v ? v + ' 秒' : '關' };
+const opt = { title: '', home: 'Home', style: 'satellite', route: 'arc', icon: 'auto', legSec: .8, intro: true, stats: true, ratio: '9:16', pr: '1', fps: '30', awayKm: 40, minStay: 60, repair: true, mergeKm: 45, from: '', to: '', only: '', line: 1, vol: 100, fadeIn: 0, fadeOut: 2.5, onBeat: true, paint: 'multi', color: '#ff8a3d' };
 // 手動修改的內容：地點名稱、隱藏、交通工具、略過的移動
 let mine = { names: {}, hide: {}, vehicle: {}, off: {} };
 try { const s = JSON.parse(localStorage.recap ?? '{}'); Object.assign(opt, s.opt); Object.assign(mine, s.mine); } catch { /* 設定損毀就用預設值 */ }
@@ -37,11 +39,21 @@ const guard = f => async (...a) => { try { await f(...a); } catch (e) { console.
 
 // ---------- 匯入 ----------
 const saved = () => caches.open('timeline'); // Cache Storage 也能存一般檔案
-async function open(file) {
-  if (!file) return;
-  let json;
-  try { json = JSON.parse(await file.text()); } catch { throw new Error(`「${file.name}」不是 JSON 檔。請選擇 Google 匯出的 Timeline.json。`); }
-  const parsed = parseTimeline(json);
+async function open(files) {
+  if (!files.length) return;
+  const texts = [];
+  for (const f of files) {
+    if (!/\.zip$/i.test(f.name)) { texts.push({ name: f.name, text: await f.text() }); continue; }
+    const got = await unzip(f, n => /(\/|^)(\d{4}_[A-Z]+|[^/]*timeline[^/]*)\.json$/i.test(n) && !/edits/i.test(n)); // 每月的「2022_APRIL.json」或新版 Timeline.json
+    if (!got.length) throw new Error(`「${f.name}」裡沒有時間軸資料。請確認 Takeout 匯出時有勾選「時間軸」或「定位記錄」。`);
+    texts.push(...got);
+  }
+  const segs = merge(texts.map(({ name, text }) => {
+    let json;
+    try { json = JSON.parse(text); } catch { throw new Error(`「${name}」不是 JSON 檔。請選擇 Google 匯出的 Timeline.json。`); }
+    return segments(json);
+  }));
+  const parsed = parseTimeline(segs);
   raw = parsed; fixed = repair(raw);
   if (!admin) {
     const [a, c] = await Promise.all(['admin1', 'cities'].map(async n => (await fetch(`data/${n}.json`)).json()));
@@ -50,15 +62,16 @@ async function open(file) {
   const days = raw.visits.map(v => v.day), years = [...new Set(days.map(d => d.slice(0, 4)))].sort();
   if (!days.some(d => d >= opt.from && d <= opt.to)) setYear(years.at(-1));
   $('#year').replaceChildren(el('option', { value: '', textContent: '自訂', hidden: true }), ...years.map(y => el('option', { value: y, textContent: y })), ...(years.length > 1 ? [el('option', { value: `${years[0]}–${years.at(-1)}`, textContent: '全部' })] : []));
-  lastFile = file;
-  if ($('#keep').checked) await (await saved()).put('file', new Response(file));
+  lastData = segs;
+  if ($('#keep').checked) await remember();
   document.body.classList.remove('empty');
   t = 0;
   await rebuild();
   t = opt.intro ? 3 : 0; show();
 }
-let lastFile;
-$('#keep').onchange = guard(async e => { const c = await saved(); e.target.checked ? await c.put('file', new Response(lastFile)) : await c.delete('file'); });
+let lastData;
+const remember = async () => (await saved()).put('file', new Response(JSON.stringify(lastData)));
+$('#keep').onchange = guard(async e => { e.target.checked ? await remember() : await (await saved()).delete('file'); });
 function setYear(y) {
   opt.from = y.slice(0, 4) + '-01-01'; opt.to = y.slice(-4) + '-12-31'; opt.only = '';
   autoTitle('我去了哪裡');
@@ -103,24 +116,44 @@ async function refresh() {
   const [w, h] = RATIO[opt.ratio];
   await loadAssets(trip.places, opt.title);
   await recap.setView({ w, h, pr: previewPr(w, h), style: opt.style });
-  recap.setTrip({ ...trip, legs: trip.legs.filter(l => !l.off) }, { ...opt, legSec: +opt.legSec });
+  arrange();
   if (!recap.segs.length) toast('這段期間沒有符合條件的旅行。試著把「離家多遠」調小。');
   t = Math.min(t, recap.duration);
   strip(); wave(); save(); show();
   const me = ++prepId, box = $('#prep');
-  box.hidden = false; box.textContent = '正在準備地圖';
-  await recap.prefetch(k => { if (me !== prepId) return false; box.textContent = `正在準備地圖 ${Math.floor(k * 100)}%`; });
+  box.hidden = false; box.textContent = '正在下載地圖';
+  await recap.prefetch(k => { if (me !== prepId) return false; box.textContent = `正在下載地圖 ${Math.floor(k * 100)}%，可以先編輯`; });
   if (me === prepId) box.hidden = true;
 }
 let prepId = 0;
+const arrange = () => recap.setTrip({ ...trip, legs: trip.legs.filter(l => !l.off) }, { ...opt, legSec: +opt.legSec, beat: beat() });
+$('#fit60').onclick = guard(async () => {
+  pause();
+  while (recap.duration > 60 && opt.legSec > .2) { opt.legSec = Math.round((opt.legSec - .05) * 100) / 100; arrange(); }
+  syncForm(); await refresh();
+  if (recap.duration > 60) toast('已經是最快的節奏，還是超過 60 秒。用「只看」選短一點的範圍，或隱藏幾段行程。');
+});
+$('#sample').onclick = guard(async () => { const r = await fetch('data/sample.json'); await open([new File([await r.blob()], 'sample.json')]); toast('這是虛構的範例。到「資料與旅行判定」可以換成你自己的時間軸。'); });
 
 // ---------- 表單 ----------
 function syncForm() {
   for (const i of $$('[data-opt]')) i.type === 'radio' ? i.checked = i.value === opt[i.dataset.opt] : i.type === 'checkbox' ? i.checked = opt[i.dataset.opt] : i.value = opt[i.dataset.opt];
+  for (const i of $$('input[type=range]')) i.style.setProperty('--p', (i.value - i.min) / (i.max - i.min) * 100 + '%');
+  document.body.classList.toggle('one', opt.paint === 'one');
+  $('#more summary').textContent = `畫質 ${opt.pr === '2' ? '4K' : opt.pr === '1' ? '1080p' : '720p'}，每秒 ${opt.fps} 格`;
+  hints();
+  $('#oneColor').hidden = opt.paint !== 'one'; document.body.style.setProperty('--one', opt.color);
   for (const o of $$('[data-out]')) o.textContent = FMT[o.dataset.out](opt[o.dataset.out]);
   const a = opt.from.slice(0, 4), b = opt.to.slice(0, 4), y = a === b ? a : `${a}–${b}`;
   $('#year').value = opt.from === a + '-01-01' && opt.to === b + '-12-31' && [...$('#year').options].some(o => o.value === y) ? y : '';
 }
+// 設定標題旁顯示目前的內容，不用展開就看得到
+function hints() {
+  const text = { pace: FMT.legSec(opt.legSec), photos: photos.length ? `${photos.length} 張` : '', music: music?.name ?? '' };
+  for (const x of $$('[data-hint]')) x.textContent = text[x.dataset.hint];
+  $('#undo').hidden = !Object.values(mine).some(o => Object.keys(o).length);
+}
+$('#undo').onclick = guard(() => { mine = { names: {}, hide: {}, vehicle: {}, off: {} }; return rebuild(); });
 let timer;
 for (const i of $$('[data-opt]')) i.addEventListener('input', () => {
   const k = i.dataset.opt, v = i.type === 'checkbox' ? i.checked : i.type === 'range' ? +i.value : i.value;
@@ -160,7 +193,7 @@ function lists() {
     ul.append(li);
   }
   curI = -2;
-  photoUI();
+  photoUI(); hints();
 }
 // 「只看」選單：國家、地點、單趟旅行
 const region = new Intl.DisplayNames('zh-Hant', { type: 'region' });
@@ -205,10 +238,15 @@ $('#music').onchange = guard(async e => {
   try { buf = await audio.decodeAudioData(await f.arrayBuffer()); } catch { throw new Error(`無法讀取「${f.name}」。請改用 MP3、M4A 或 WAV。`); }
   e.target.value = ''; pause();
   const d = buf.getChannelData(0), n = 240, step = Math.floor(d.length / n), peaks = Array.from({ length: n }, (_, i) => { let m = 0; for (let k = i * step; k < (i + 1) * step; k += 16) m = Math.max(m, Math.abs(d[k])); return m; }), top = Math.max(...peaks, .01);
-  music = { buf, name: f.name, start: 0, peaks: peaks.map(p => p / top) };
-  $('#mix').hidden = false; wave(); $('#mix').scrollIntoView({ block: 'nearest' });
+  music = { buf, name: f.name, start: 0, peaks: peaks.map(p => p / top), beat: findBeat(d, buf.sampleRate) };
+  $('#bpm').textContent = `偵測到約 ${Math.round(60 / music.beat.period)} BPM。想切換得更快或更慢，調「節奏」。`;
+  $('#mix').hidden = false; hints(); await refresh(); $('#mix').scrollIntoView({ block: 'nearest' });
 });
-$('#noMusic').onclick = () => { pause(); music = null; $('#mix').hidden = true; $('#musicMsg').textContent = '沒有配樂。'; };
+$('#noMusic').onclick = guard(() => { pause(); music = null; $('#mix').hidden = true; $('#musicMsg').textContent = '沒有配樂。'; hints(); return refresh(); });
+// 影片時間裡的拍點：歌曲從 start 秒開始放，所以要扣掉
+const beat = () => music && opt.onBeat ? { period: music.beat.period, phase: ((music.beat.phase - music.start) % music.beat.period + music.beat.period) % music.beat.period } : null;
+const moved = guard(async () => { if (opt.onBeat) { pause(); await refresh(); } else resound(); });
+
 // 預覽和匯出共用：從影片第 at 秒開始播，回傳音源節點
 function soundtrack(ctx, at) {
   const s = ctx.createBufferSource(), g = ctx.createGain(), D = recap.duration, v = opt.vol / 100, fi = +opt.fadeIn, fo = +opt.fadeOut, now = ctx.currentTime;
@@ -232,8 +270,8 @@ function cue(x) { music.start = Math.min(Math.max(0, x), Math.max(0, music.buf.d
   const b = $('#wave'); let from = null;
   b.onpointerdown = e => { b.setPointerCapture(e.pointerId); const r = b.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * music.buf.duration; if (at < music.start || at > music.start + recap.duration) cue(at); from = at - music.start; };
   b.onpointermove = e => { if (!b.hasPointerCapture(e.pointerId)) return; const r = b.getBoundingClientRect(); cue((e.clientX - r.left) / r.width * music.buf.duration - from); };
-  b.onpointerup = () => resound();
-  b.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); cue(music.start + d); resound(); } };
+  b.onpointerup = () => moved();
+  b.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); cue(music.start + d); moved(); } };
 }
 function resound() { if (playing && node) { node.stop(); node = soundtrack(audio, t); } }
 
@@ -297,7 +335,8 @@ function strip() {
   if (opt.stats) for (const [i, k] of [.9, .55, .3].entries()) s += `<rect x="${X(out + 1.2)}" y="${base - 30 + i * 11}" width="${X(3) * k}" height="6" rx="3" fill="#a8c1d9"/>`;
   box.innerHTML = s + `<line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="#2a5078" stroke-width="2"/><g id="head"><line y1="0" y2="${base}" stroke="#f1f6fb" stroke-width="2"/><circle cy="${base}" r="7" fill="#ff8a3d" stroke="#f1f6fb" stroke-width="2"/></g>`;
   $('#strip').ariaValueMax = recap.duration.toFixed(1);
-  $('#outInfo').textContent = `${Math.round(recap.duration)} 秒，${recap.segs.length} 段移動${recap.duration > 60 ? '。限時動態最長 60 秒，可以把「節奏」調快' : ''}`;
+  $('#outInfo').textContent = `${Math.round(recap.duration)} 秒，${recap.segs.length} 段移動`;
+  $('#fit60').hidden = recap.duration <= 60;
   curI = -2;
 }
 function head() {
@@ -408,16 +447,16 @@ for (const x of $$('#tabs button')) x.onclick = () => { if (!busy) tab(x.dataset
 $('#sound').ontoggle = wave;
 
 // ---------- 開場 ----------
-for (const f of $$('.file')) f.onchange = guard(async e => { const x = e.target.files[0]; e.target.value = ''; await open(x); });
+for (const f of $$('.file')) f.onchange = guard(async e => { const x = [...e.target.files]; e.target.value = ''; await open(x); });
 let over = 0;
 addEventListener('dragenter', e => { if (!busy && e.dataTransfer.types.includes('Files')) { over++; $('#drop').hidden = false; } });
 addEventListener('dragleave', () => { over = Math.max(0, over - 1); if (!over) $('#drop').hidden = true; });
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', guard(async e => { e.preventDefault(); over = 0; $('#drop').hidden = true; if (!busy) await open(e.dataTransfer.files[0]); }));
+addEventListener('drop', guard(async e => { e.preventDefault(); over = 0; $('#drop').hidden = true; if (!busy) await open([...e.dataTransfer.files]); }));
 guard(async () => {
   tab('trips', true);
   const old = await globalThis.caches?.open('timeline').then(c => c.match('file')).catch(() => null);
-  if (old) { $('#keep').checked = true; return open(new File([await old.blob()], 'Timeline.json')); }
+  if (old) { $('#keep').checked = true; return open([new File([await old.blob()], 'Timeline.json')]); }
   await recap.setView({ w: 1920, h: 1080, pr: 1, style: 'satellite' });
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let sec = 0, prev = 0;

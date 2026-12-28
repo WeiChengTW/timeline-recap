@@ -11,23 +11,30 @@ export function tileUrl(l, z, y, x) {
   const R = 20037508.342789244, s = 2 * R / 2 ** z, w = x * s - R, n = R - y * s;
   return `https://tiles.maps.eox.at/wms?service=WMS&version=1.1.1&request=GetMap&srs=EPSG:3857&format=image/jpeg&styles=&width=1024&height=1024&layers=${l}_3857&bbox=${w},${n - s},${w + s},${n}`;
 }
-async function tile(l, z, y, x, signal) {
-  const url = tileUrl(l, z, y, x), c = await store, hit = await c?.match(url).catch(() => null);
+const flying = new Map(); // 地圖和預先下載常同時要同一張，只抓一次
+function tile(l, z, y, x) {
+  const url = l === 'bluemarble' && z < 3 ? `data/globe/${z}-${y}-${x}.jpg` : tileUrl(l, z, y, x); // 遠景地球內建在網站裡，開場不用等
+  if (!flying.has(url)) flying.set(url, load(url).finally(() => flying.delete(url)));
+  return flying.get(url).then(b => b.slice(0)); // 地圖會把資料轉移走，各拿一份
+}
+async function load(url) {
+  if (!url.startsWith('http')) return (await fetch(url)).arrayBuffer();
+  const c = await store, hit = await c?.match(url).catch(() => null);
   if (hit) return hit.arrayBuffer();
   for (let i = 0; ; i++) {
     try {
-      const r = await fetch(url, { signal });
+      const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
       if (!r.ok || !r.headers.get('content-type')?.startsWith('image/')) throw new Error(`地圖載入失敗（${r.status}）`);
       const b = await r.arrayBuffer();
       c?.put(url, new Response(b.slice(0), { headers: { 'content-type': 'image/jpeg' } })).catch(() => {}); // 空間滿了就不存
       return b;
     } catch (e) {
-      if (signal?.aborted || i === 3) throw e;
+      if (i === 3) throw e;
       await new Promise(r => setTimeout(r, 500 * 2 ** i));
     }
   }
 }
-maplibregl.addProtocol('eox', async ({ url }, ac) => { const [l, z, y, x] = url.slice(6).split('/'); return { data: await tile(l, +z, +y, +x, ac.signal) }; });
+maplibregl.addProtocol('eox', async ({ url }) => { const [l, z, y, x] = url.slice(6).split('/'); return { data: await tile(l, +z, +y, +x) }; });
 export const STYLES = {
   satellite: { layer: 's2cloudless-2024', max: 12, credit: 'Sentinel-2 cloudless 2024 by EOX (s2maps.eu), contains modified Copernicus Sentinel data' },
   night: { layer: 'blackmarble', max: 6, credit: 'NASA Black Marble, tiles by EOX' },
@@ -48,12 +55,19 @@ const body = {
   train: `<path d="M38 22Q40 3 50 3t12 19v70q0 5-5 5H43q-5 0-5-5z" fill="url(#b)"/><path d="M43 20q7-6 14 0l-1 7q-6-3-12 0z" fill="#f2b632"/><path d="M38 34h4v60h-2q-2-1-2-4z M62 34h-4v60h2q2-1 2-4z" fill="#2f6fd0"/><path d="M45 40h10v10H45z M45 57h10v10H45z M45 74h10v10H45z" fill="#c2ccd8"/>`,
   car: `<rect x="31" y="12" width="38" height="76" rx="14" fill="url(#r)"/><path d="M36 34q14-9 28 0l-3 11H39z M39 70h22l3 8q-14 6-28 0z" fill="#26384f"/><rect x="39" y="46" width="22" height="23" rx="4" fill="#ff8d80"/><path d="M34 15l8-2-6 8z M66 15l-8-2 6 8z" fill="#fff6cf"/>`,
   bus: `<rect x="33" y="6" width="34" height="88" rx="8" fill="url(#y)"/><path d="M37 11h26v9H37z" fill="#26384f"/><rect x="40" y="29" width="20" height="14" rx="3" fill="#fff" opacity=".65"/><rect x="40" y="54" width="20" height="28" rx="3" fill="#fff" opacity=".35"/>`,
+  moto: `<g transform="translate(50 50) scale(1.4 1.06) translate(-50 -50)"><rect x="46" y="8" width="8" height="24" rx="4" fill="#26384f"/><rect x="45" y="70" width="10" height="24" rx="5" fill="#26384f"/><path d="M42 24q8-9 16 0l4 26-3 32H41l-3-32z" fill="url(#t)"/><path d="M26 31q24-9 48 0" fill="none" stroke="#26384f" stroke-width="5" stroke-linecap="round"/><rect x="41" y="50" width="18" height="30" rx="8" fill="#26384f"/><circle cx="50" cy="47" r="12" fill="url(#g)"/><path d="M41 43q9-9 18 0l-2 4q-7-4-14 0z" fill="#26384f"/></g>`,
+  bike: `<g transform="translate(50 50) scale(1.3 1.02) translate(-50 -50)"><rect x="47" y="5" width="6" height="30" rx="3" fill="#26384f"/><rect x="47" y="65" width="6" height="30" rx="3" fill="#26384f"/><path d="M50 28v48" stroke="#ff8a3d" stroke-width="6"/><path d="M29 33q21-10 42 0" fill="none" stroke="#c3cedb" stroke-width="5" stroke-linecap="round"/><path d="M36 50q14-13 28 0l-4 21H40z" fill="#3d9be0"/><path d="M38 51l-7-16M62 51l7-16" stroke="#f0c49b" stroke-width="6" stroke-linecap="round"/><circle cx="50" cy="48" r="11" fill="#ffd24a"/><path d="M45 39v18M50 37v22M55 39v18" stroke="#c98a12" stroke-width="2"/></g>`,
+  walk: `<rect x="35" y="22" width="12" height="25" rx="6" fill="#26384f"/><rect x="54" y="54" width="12" height="25" rx="6" fill="#26384f"/><path d="M25 50q25-19 50 0l-4 11q-21-8-42 0z" fill="#2fbd74"/><rect x="36" y="53" width="28" height="24" rx="8" fill="#ff8a3d"/><rect x="42" y="61" width="16" height="10" rx="3" fill="#c9601c"/><circle cx="50" cy="47" r="13" fill="#5b3a24"/>`,
+  taxi: `<rect x="31" y="12" width="38" height="76" rx="14" fill="url(#y)"/><path d="M36 34q14-9 28 0l-3 11H39z M39 70h22l3 8q-14 6-28 0z" fill="#26384f"/><rect x="39" y="46" width="22" height="23" rx="4" fill="#ffe08a"/><rect x="40" y="53" width="20" height="8" rx="2" fill="#fff" stroke="#26384f" stroke-width="2"/><path d="M34 15l8-2-6 8z M66 15l-8-2 6 8z" fill="#fff6cf"/>`,
+  camper: `<rect x="31" y="5" width="38" height="90" rx="8" fill="url(#g)"/><path d="M35 11q15-6 30 0v12H35z" fill="#26384f"/><path d="M31 30h5v60h-5z M69 30h-5v60h5z" fill="#35b8a4"/><rect x="41" y="33" width="18" height="14" rx="3" fill="#8fc4e8"/><rect x="40" y="54" width="20" height="26" rx="2" fill="#2c4668"/><path d="M50 54v26M40 63h20M40 72h20" stroke="#7fa3c9" stroke-width="1.5"/>`,
+  truck: `<rect x="34" y="5" width="32" height="24" rx="6" fill="url(#r)"/><path d="M38 10h24v8H38z" fill="#26384f"/><rect x="45" y="28" width="10" height="6" fill="#26384f"/><rect x="30" y="33" width="40" height="62" rx="3" fill="url(#b)"/><path d="M36 38v52M43 38v52M50 38v52M57 38v52M64 38v52" stroke="#8ea1b5" stroke-width="1.5"/>`,
+  cruise: `<path d="M50 2q17 17 17 42v44q0 8-7 8H40q-7 0-7-8V44Q33 19 50 2z" fill="url(#g)"/><path d="M50 12q10 12 10 32v44H40V44q0-20 10-32z" fill="#c99a68"/><rect x="42" y="30" width="16" height="50" rx="4" fill="#fff"/><rect x="45" y="36" width="10" height="13" rx="3" fill="#45b8e8"/><circle cx="50" cy="59" r="5" fill="#e2483d"/><circle cx="50" cy="71" r="5" fill="#e2483d"/><path d="M36 46v34M64 46v34" stroke="#ff8a3d" stroke-width="3" stroke-dasharray="5 3"/>`,
   boat: `<path d="M50 4q20 24 18 60l-4 30H36l-4-30Q30 28 50 4z" fill="url(#g)"/><path d="M50 18q11 16 10 42l-3 24H43l-3-24q-1-26 10-42z" fill="#b98352"/><rect x="42" y="46" width="16" height="24" rx="4" fill="#fff"/>`,
 };
 const grad = (id, a, b) => `<linearGradient id="${id}"><stop offset="0" stop-color="${b}"/><stop offset=".5" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
 const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 export const vehicleSvg = k => 'data:image/svg+xml,' + encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 100 100"><defs>${grad('g', '#fff', '#c3cedb')}${grad('b', '#eef3f8', '#9fb2c6')}${grad('r', '#ff6a5a', '#d63a30')}${grad('y', '#ffd24a', '#e39d17')}</defs>${body[k]}</svg>`);
+  `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 100 100"><defs>${grad('g', '#fff', '#c3cedb')}${grad('b', '#eef3f8', '#9fb2c6')}${grad('r', '#ff6a5a', '#d63a30')}${grad('y', '#ffd24a', '#e39d17')}${grad('t', '#3fd0c0', '#1b8f86')}</defs>${body[k]}</svg>`);
 const vehicles = {};
 const flags = {};
 export async function loadAssets(places, text) {
@@ -97,7 +111,9 @@ export class Recap {
       style: { version: 8, projection: { type: 'globe' }, sources, layers, sky: { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, .9, 4, .7, 6.5, 0] } },
     });
     this.map.on('error', e => { this.failed++; console.warn(e.error?.message); });
-    await new Promise(r => this.map.once('style.load', r));
+    // 來源的中繼資料到齊前 areTilesLoaded() 會誤報 true，畫出黑色的地球
+    const wait = new Set(Object.keys(sources));
+    await new Promise(r => this.map.on('sourcedata', e => { if (e.sourceDataType === 'metadata' && wait.delete(e.sourceId) && !wait.size) r(); }));
   }
 
   setTrip(trip, opt) {
@@ -105,6 +121,7 @@ export class Recap {
     const { legs } = trip, seen = {}, shown = new Set();
     let t = opt.intro ? 3 : .3;
     this.introEnd = t;
+    const snap = (x, min) => { const b = opt.beat; if (!b) return x; const n = Math.round((x - b.phase) / b.period); return b.phase + (n + (b.phase + n * b.period < min ? 1 : 0)) * b.period; }; // 對到最近的拍點
     let lastX = mx(trip.home.lng); // 跨國際換日線時讓 x 連續，不會繞地球一圈
     this.segs = legs.map((l, i) => {
       // 同一對地點的弧線依序向兩側展開
@@ -113,7 +130,7 @@ export class Recap {
       const photos = shown.has(l.stay) ? [] : (l.stay.photos ?? []).slice(0, 3);
       shown.add(l.stay);
       const sec = opt.legSec * (km(l.from, l.to) > 400 ? 2 : 1); // 長途飛行給鏡頭多一點時間
-      const seg = { l, color: COLORS[i % COLORS.length], pts: this.path(l, bend, lastX), t0: t, t1: t + sec * .74, photos };
+      const seg = { l, color: this.tint(i), pts: this.path(l, bend, lastX), t0: t, t1: snap(t + sec * .74, t + .15), photos }; // 抵達的瞬間踩在拍點上
       seg.t2 = seg.t1 + sec * .26 + (photos.length ? 1.9 : 0);
       t = seg.t2; lastX = seg.pts.at(-1).x;
       return seg;
@@ -122,6 +139,8 @@ export class Recap {
     this.duration = t + (opt.stats ? 5.2 : 2.4);
     this.buildCamera();
   }
+
+  tint(i) { return this.opt.paint === 'one' ? this.opt.color : COLORS[i % COLORS.length]; }
 
   path(l, bend, lastX) {
     const near = (lng, x) => mx(lng) + Math.round(x - mx(lng)), a = { x: near(l.from.lng, lastX), y: my(l.from.lat) }, b = { x: near(l.to.lng, a.x), y: my(l.to.lat) };
@@ -265,10 +284,10 @@ export class Recap {
     else {
       const a = now?.l.from ?? this.trip.home;
       const introA = clamp((t - this.introEnd + 1.4) / .4);
-      if (t < this.introEnd) this.label(a, COLORS[4], introA, 0);
+      if (t < this.introEnd) this.label(a, this.tint(4), introA, 0);
       else {
         const prev = this.segs[i - 1];
-        this.label(a, prev?.color ?? COLORS[4], 1, prev ? t - prev.t1 : 9);
+        this.label(a, prev?.color ?? this.tint(4), 1, prev ? t - prev.t1 : 9);
         if (p > .55) this.label(now.l.to, now.color, clamp((p - .55) / .2), t - now.t1);
         this.vehicle(now, p);
       }
@@ -340,7 +359,7 @@ export class Recap {
       if (pl.hidden || !this.front({ x: mx(pl.lng), y: my(pl.lat) })) continue;
       const [x, y] = this.px({ x: mx(pl.lng), y: my(pl.lat) }), b = this.pill(pl, x, y);
       if (put.some(q => b.x < q.x + q.w && q.x < b.x + b.w && b.y < q.y + q.h && q.y < b.y + b.h)) continue;
-      put.push(b); this.label(pl, COLORS[put.length % COLORS.length], alpha, -1);
+      put.push(b); this.label(pl, this.tint(put.length), alpha, -1);
     }
   }
 
@@ -403,7 +422,7 @@ export class Recap {
       const r = out(clamp((t - .25 - i * .09) / .8)), yy = y + i * gap;
       g.globalAlpha = a * r; g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `600 ${36 * u}px ${SANS}`; g.fillText(name, R, yy);
       g.textAlign = 'right'; g.fillText(Math.round(d).toLocaleString('en') + ' km', R + col, yy);
-      g.fillStyle = COLORS[i]; g.beginPath(); g.roundRect(R, yy + 16 * u, Math.max(8 * u, col * d / max * r), 8 * u, 4 * u); g.fill();
+      g.fillStyle = this.tint(i); g.beginPath(); g.roundRect(R, yy + 16 * u, Math.max(8 * u, col * d / max * r), 8 * u, 4 * u); g.fill();
     });
     g.globalAlpha = 1;
   }

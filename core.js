@@ -16,10 +16,30 @@ const localDate = s => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-// iPhone 匯出的是陣列，Android 匯出的是 { semanticSegments }
+// iPhone 匯出的是陣列，Android 是 { semanticSegments }，舊版 Takeout 每月一檔 { timelineObjects }
+export function segments(json) {
+  const segs = Array.isArray(json) ? json : json?.semanticSegments ?? json?.timelineObjects?.flatMap(takeout);
+  if (Array.isArray(segs)) return segs;
+  throw new Error(json?.locations ? 'Records.json 只有原始定位點。請改選同一包裡「Semantic Location History」資料夾的檔案，或直接選整個 zip。' : '這不是 Google 地圖匯出的時間軸檔案。請選擇 Timeline.json。');
+}
+const e7 = p => { const a = p?.latitudeE7 ?? p?.latE7, b = p?.longitudeE7 ?? p?.lngE7; return a != null && b != null ? `${(a / 1e7).toFixed(7)},${(b / 1e7).toFixed(7)}` : undefined; };
+function takeout({ placeVisit: v, activitySegment: a }) {
+  const d = (v ?? a)?.duration; if (!d) return [];
+  const at = k => d[k] ?? new Date(+d[k + 'Ms'] || 0).toISOString(), time = { startTime: at('startTimestamp'), endTime: at('endTimestamp') };
+  if (v) return [{ ...time, old: 1, visit: { hierarchyLevel: 0, topCandidate: { semanticType: v.location?.semanticType, placeID: v.location?.placeId, placeLocation: e7(v.location) } } }];
+  const pts = (a.simplifiedRawPath?.points ?? []).map(p => ({ point: e7(p), time: p.timestamp ?? new Date(+p.timestampMs || 0).toISOString() }));
+  return [{ ...time, old: 1, activity: { start: e7(a.startLocation), end: e7(a.endLocation), distanceMeters: a.distance, topCandidate: { type: a.activityType } } }, ...(pts.length ? [{ ...time, old: 1, timelinePath: pts }] : [])];
+}
+// 合併多個檔案：重複的只留一份；新舊格式重疊的期間以新格式為準
+export function merge(lists) {
+  const all = lists.flat(), first = all.reduce((m, x) => x.old ? m : Math.min(m, Date.parse(x.startTime) || Infinity), Infinity), seen = new Set();
+  return all.filter(x => {
+    const k = `${x.startTime}|${x.endTime}|${x.visit ? 'v' + x.visit.hierarchyLevel : x.activity ? 'a' : 'p'}`;
+    return !(x.old && Date.parse(x.endTime) > first) && !seen.has(k) && seen.add(k);
+  });
+}
 export function parseTimeline(json) {
-  const segs = Array.isArray(json) ? json : json?.semanticSegments;
-  if (!Array.isArray(segs)) throw new Error('這不是 Google 地圖匯出的時間軸檔案。請選擇 Timeline.json。');
+  const segs = segments(json);
   const visits = [], acts = [], path = [];
   for (const x of segs) {
     const s = Date.parse(x.startTime), e = Date.parse(x.endTime);
@@ -169,7 +189,7 @@ function placeName(p, a, cities) {
   return best ? (best.length > 2 ? best.replace(/市$/, '') : best) : short(a).replace(/(?<=..)[省府]$/, '');
 }
 
-const VEHICLE = { flying: 'plane', 'high speed rail': 'hsr', 'in train': 'train', 'in subway': 'train', 'in tram': 'train', 'in bus': 'bus', 'in ferry': 'boat', boating: 'boat' };
+const VEHICLE = { flying: 'plane', 'high speed rail': 'hsr', 'in train': 'train', 'in subway': 'train', 'in tram': 'train', 'in bus': 'bus', 'in ferry': 'boat', boating: 'boat', motorcycling: 'moto', cycling: 'bike', 'in taxi': 'taxi' };
 const sum = l => l.reduce((a, b) => a + b, 0);
 
 export function buildTrips(data, admin, { from, to, awayKm, mergeKm, minStay, only }) {
