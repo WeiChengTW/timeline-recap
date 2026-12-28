@@ -1,0 +1,31 @@
+# 時間軸回顧
+
+把 Google 地圖的 Timeline.json 做成年度回顧影片。
+
+## 使用
+
+1. 雙擊 `start.bat`（需要 Python 3 和 Chrome 或 Edge），瀏覽器會自動開啟。
+2. 選擇或拖進 `Timeline.json`。第一次需要下載沿途地圖，約 1 到 5 分鐘，之後會讀瀏覽器裡的快取。
+3. 左邊檢查每段移動，交通工具錯了點圖示改。右邊調整外觀，按「匯出影片」。
+
+「只看」可以選國家、地點或單趟旅行。配樂可以選段落、調音量和淡入淡出。
+
+空白鍵播放或暫停，左右方向鍵跳到上一段或下一段。
+
+## 檔案
+
+- `core.js` 解析、修正 Google 資料、整理行程
+- `render.js` 運鏡與每一格的繪圖（預覽和匯出共用）
+- `app.js`、`app.css`、`index.html` 介面
+- `serve.py` 本機伺服器（全部都是靜態檔案，也可以直接放到任何 HTTPS 靜態網站空間）
+- `test.mjs` 檢查：`node test.mjs`，加上 Timeline.json 路徑會列出修正清單與行程
+
+## 隱私
+
+Timeline.json、照片和音樂只在瀏覽器裡讀取。勾選「記在這台裝置」才會存進瀏覽器，取消勾選就刪除。只有地圖圖片會向 EOX 下載，對方看得到請求的地圖範圍。
+
+## 授權
+
+- 衛星圖：Sentinel-2 cloudless 2024 by EOX，CC BY-NC-SA 4.0（非商業使用，影片底部的標示請保留）
+- 夜間燈光、遠景地球：NASA；縣市界線：Natural Earth（公有領域）
+- MapLibre GL JS、Mediabunny（含以 FFmpeg 編譯的 AAC 編碼器）、flag-icons、思源宋體、昭源環方：授權文件在 `vendor/`

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>時間軸回顧</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 25Q16 0 29 25' fill='none' stroke='%23ff8a3d' stroke-width='5' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="vendor/fonts/900.css">
+<link rel="stylesheet" href="vendor/ui-font/wght.css">
+<link rel="stylesheet" href="app.css">
+<body class="empty" data-tab="trips">
+
+<section id="trips" aria-label="行程">
+  <header>
+    <label id="yearPick"><select id="year" aria-label="年份"></select></label>
+    <label id="onlyPick">只看<select id="only"></select></label>
+    <p id="sum"></p>
+  </header>
+  <div id="legs"></div>
+</section>
+
+<main>
+  <div id="frame"></div>
+  <p id="prep" role="status" hidden></p>
+  <section id="welcome">
+    <h1>這一年，<br>你去了哪裡？</h1>
+    <p>放進 Google 地圖的 Timeline.json，做成一支年度回顧影片。</p>
+    <label class="btn main"><input type="file" class="file" >選擇 Timeline.json</label>
+    <p class="hint">檔案只在你的裝置上讀取，不會上傳。地圖圖片會從 EOX 下載，對方會知道你看了哪些區域。</p>
+    <details><summary>怎麼取得這個檔案</summary>
+      <p>iPhone：Google 地圖、個人頭像、設定、位置資訊和隱私權、匯出時間軸資料</p>
+      <p>Android：手機設定、位置資訊、定位服務、時間軸、匯出時間軸資料</p></details>
+  </section>
+  <div id="strip" role="slider" tabindex="0" aria-label="影片時間軸" aria-valuemin="0"><svg aria-hidden="true"></svg></div>
+  <div id="player">
+    <button id="prev" aria-label="上一段" title="上一段（←）"><svg viewBox="0 0 24 24"><path d="M6 5h2.6v14H6zM19 5v14L9.5 12z"/></svg></button>
+    <button id="play" aria-label="播放" title="播放或暫停（空白鍵）"><svg viewBox="0 0 24 24"><path class="i-play" d="M8 5v14l11-7z"/><path class="i-pause" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+    <button id="next" aria-label="下一段" title="下一段（→）"><svg viewBox="0 0 24 24"><path d="M15.4 5H18v14h-2.6zM5 5v14l9.5-7z"/></svg></button>
+    <output id="time"></output>
+  </div>
+</main>
+
+<aside id="panel" aria-label="設定">
+  <div id="groups">
+    <details open><summary>標題與畫面</summary><div>
+      <label>標題<input type="text" data-opt="title" maxlength="24"></label>
+      <fieldset data-seg="style"><legend>地圖</legend></fieldset>
+      <fieldset data-seg="route"><legend>路線</legend></fieldset>
+      <label class="range">線條粗細<output data-out="line"></output><input type="range" data-opt="line" min="0.5" max="2.5" step="0.1"></label>
+      <fieldset data-seg="icon"><legend>交通工具圖示</legend></fieldset>
+    </div></details>
+    <details><summary>節奏</summary><div>
+      <label class="range">每段移動的時間<output data-out="legSec"></output><input type="range" data-opt="legSec" min="0.3" max="3" step="0.1"></label>
+      <label class="check"><input type="checkbox" data-opt="intro">從地球俯衝進場</label>
+      <label class="check"><input type="checkbox" data-opt="stats">片尾顯示年度統計</label>
+    </div></details>
+    <details><summary>照片</summary><div>
+      <p class="hint">照片會依拍攝時間放到當時停留的地點，每站最多 3 張。點一下縮圖可以移除。</p>
+      <ul id="photoList"></ul>
+      <label class="btn"><input type="file" id="photos" accept="image/*" multiple>加入照片</label>
+      <p id="photoMsg" class="hint" role="status"></p>
+    </div></details>
+    <details id="sound"><summary>配樂</summary><div>
+      <label class="btn"><input type="file" id="music" accept="audio/*">上傳音樂</label>
+      <p id="musicMsg" class="hint" role="status">MP3、M4A 或 WAV。檔案只在你的裝置上處理。</p>
+      <div id="mix" hidden>
+        <div id="wave" role="slider" tabindex="0" aria-label="從歌曲的哪裡開始" aria-valuemin="0"><canvas></canvas></div>
+        <p class="hint">拖動亮起的區段，選擇要用歌曲的哪一段。</p>
+        <label class="range">音量<output data-out="vol"></output><input type="range" data-opt="vol" min="0" max="100" step="5"></label>
+        <label class="range">淡入<output data-out="fadeIn"></output><input type="range" data-opt="fadeIn" min="0" max="5" step="0.5"></label>
+        <label class="range">淡出<output data-out="fadeOut"></output><input type="range" data-opt="fadeOut" min="0" max="5" step="0.5"></label>
+        <button class="btn quiet" id="noMusic">移除音樂</button>
+      </div>
+    </div></details>
+    <details><summary>地點名稱</summary><div>
+      <label>住家顯示為<input type="text" data-opt="home" maxlength="16"></label>
+      <p class="hint">改成你習慣的叫法。取消勾選，影片裡就不會標出這個地點。</p>
+      <ul id="places"></ul>
+    </div></details>
+    <details><summary>資料與旅行判定</summary><div>
+      <div class="two"><label>從<input type="date" data-opt="from"></label><label>到<input type="date" data-opt="to"></label></div>
+      <label class="range">離家多遠才算一趟旅行<output data-out="awayKm"></output><input type="range" data-opt="awayKm" min="5" max="150" step="5"></label>
+      <label class="range">至少停留多久才算到訪<output data-out="minStay"></output><input type="range" data-opt="minStay" min="10" max="360" step="10"></label>
+      <label class="check"><input type="checkbox" data-opt="repair">修正 Google 的斷訊跳動與誤判的交通工具</label>
+      <label class="check"><input type="checkbox" id="keep">把這份資料記在這台裝置，下次打開不用重選。公用電腦請不要勾。</label>
+      <details id="fixes"><summary></summary><ul></ul></details>
+      <label class="btn"><input type="file" class="file" >換一個 Timeline.json</label>
+    </div></details>
+  </div>
+  <footer>
+    <div id="outOpts">
+      <fieldset data-seg="ratio"><legend>比例</legend></fieldset>
+      <div class="two"><fieldset data-seg="pr"><legend>畫質</legend></fieldset><fieldset data-seg="fps"><legend>每秒格數</legend></fieldset></div>
+      <button class="btn main" id="export">匯出影片<small id="outInfo"></small></button>
+      <button class="btn quiet" id="poster">只存統計海報</button>
+    </div>
+    <div id="progress" hidden><progress max="1" value="0"></progress><p role="status"></p><button class="btn" id="cancel">取消匯出</button></div>
+  </footer>
+</aside>
+
+<nav id="tabs" aria-label="編輯">
+  <button data-to="trips"><svg viewBox="0 0 24 24"><path d="M5 19Q12 2 19 19"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>行程</button>
+  <button data-to="groups"><svg viewBox="0 0 24 24"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg>調整</button>
+  <button data-to="out"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 14v6h16v-6"/></svg>匯出</button>
+</nav>
+
+<dialog id="done" aria-label="匯出完成"><div id="result"></div><p></p><div class="acts"><button class="btn main" id="share" hidden>存到相簿或分享</button><a class="btn main">下載</a><button class="btn" id="back" autofocus>回到編輯</button></div></dialog>
+<div id="drop" hidden>放開就會匯入這個檔案</div>
+<div id="toast" role="alert" hidden></div>
+<script type="module" src="app.js"></script>
