@@ -28,16 +28,18 @@ export function findBeat(x, rate) {
   return best;
 }
 
-// 猜副歌從第幾秒開始（落在拍點上）：找一段夠大聲、進來時明顯變強、而且旋律在別處重複出現的
+// 猜副歌從第幾秒開始（落在拍點上）：找一段夠大聲、大鼓踩在拍上、進來時明顯變強、而且旋律在別處重複出現的
 // ponytail: 靠音量與和弦重複來猜，沒有副歌或整首一樣大聲的歌會猜錯；使用者可以自己拖
 export function findChorus(x, rate, { period, phase }) {
   const N = Math.floor((x.length / rate - phase) / period), W = Math.min(32, N >> 2), q = Math.max(1, Math.round(rate / 12000)), sr = rate / q, len = Math.floor(period * sr);
   if (W < 8) return phase;
-  const loud = [], tone = [];
+  const loud = [], tone = [], kick = [], lk = 1 - Math.exp(-2 * Math.PI * 90 / sr);
+  let low = 0;
   for (let b = 0; b < N; b++) {
     const s0 = Math.floor((phase + b * period) * rate), y = new Float32Array(len), c = new Float32Array(12);
-    let e = 0, d = 0;
-    for (let i = 0; i < len; i++) { const k = s0 + i * q; for (let j = 0; j < q; j++) y[i] += (x[k + j] || 0) / q; e += y[i] ** 2; d += ((x[k + 1] || 0) - (x[k] || 0)) ** 2; }
+    let e = 0, d = 0, on = 0, off = 0;
+    for (let i = 0; i < len; i++) { const k = s0 + i * q; for (let j = 0; j < q; j++) y[i] += (x[k + j] || 0) / q; e += y[i] ** 2; d += ((x[k + 1] || 0) - (x[k] || 0)) ** 2; low += (y[i] - low) * lk; if (i < len * .4) on += low * low; else if (i >= len * .5 && i < len * .9) off += low * low; }
+    kick.push((on - off) / (on + off || 1)); // 低音集中在拍點上，就是聽得出來的大鼓
     for (let n = 0; n < 36; n++) { // 110 Hz 起三個八度的半音，摺成 12 個音名
       const w = 2 * Math.cos(2 * Math.PI * 110 * 2 ** (n / 12) / sr); let a = 0, z = 0;
       for (let i = 0; i < len; i++) { const v = y[i] + w * a - z; z = a; a = v; }
@@ -54,8 +56,8 @@ export function findChorus(x, rate, { period, phase }) {
     if (i >= W - 1) { const a = i - W + 1; again[a] = Math.max(again[a], s / W); again[a + g] = Math.max(again[a + g], s / W); }
   }
   const z = a => { const m = avg(a), sd = Math.sqrt(avg(a.map(v => (v - m) ** 2))) || 1; return a.map(v => (v - m) / sd); }, at = Array.from({ length: M }, (_, i) => i);
-  const A = z(at.map(i => avg(vol.slice(i, i + W)))), B = z(at.map(i => i < 8 ? 0 : avg(vol.slice(i, i + 8)) - avg(vol.slice(i - 8, i)))), C = z([...again]);
-  const ok = at.filter(i => phase + i * period >= 6 && i <= N - W), score = i => A[i] + B[i] + .7 * C[i]; // 前 6 秒留給開場
+  const A = z(at.map(i => avg(vol.slice(i, i + W)))), B = z(at.map(i => i < 8 ? 0 : avg(vol.slice(i, i + 8)) - avg(vol.slice(i - 8, i)))), C = z([...again]), K = z(at.map(i => avg(kick.slice(i, i + W))));
+  const ok = at.filter(i => phase + i * period >= 6 && i <= N - W), score = i => A[i] + B[i] + .7 * C[i] + K[i]; // 前 6 秒留給開場
   if (!ok.length) return phase;
   const top = Math.max(...ok.map(score)), first = ok.find(i => score(i) >= top * .85); // 副歌會出現好幾次，用最早的那次
   const best = ok.filter(i => i >= first && i < first + 8).reduce((a, b) => score(b) > score(a) ? b : a);

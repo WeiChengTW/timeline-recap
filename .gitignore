@@ -3,3 +3,6 @@ cache/
 __pycache__/
 *.mp4
 *imeline*.json
+*.m4a
+*.mp3
+*.wav

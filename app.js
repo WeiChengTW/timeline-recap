@@ -250,7 +250,7 @@ $('#music').onchange = guard(async e => {
   try { buf = await audio.decodeAudioData(await f.arrayBuffer()); } catch { throw new Error(`無法讀取「${f.name}」。請改用 MP3、M4A 或 WAV。`); }
   e.target.value = ''; pause();
   const d = buf.getChannelData(0), n = 240, step = Math.floor(d.length / n), peaks = Array.from({ length: n }, (_, i) => { let m = 0; for (let k = i * step; k < (i + 1) * step; k += 16) m = Math.max(m, Math.abs(d[k])); return m; }), top = Math.max(...peaks, .01);
-  music = { buf, name: f.name, start: 0, peaks: peaks.map(p => p / top), beat: findBeat(d, buf.sampleRate) };
+  music = { buf, name: f.name.replace(/\.[^.]+$/, ''), start: 0, peaks: peaks.map(p => p / top), beat: findBeat(d, buf.sampleRate) };
   music.chorus = findChorus(d, buf.sampleRate, music.beat);
   $('#chorusAt').textContent = `副歌大約從 ${clock(music.chorus)} 開始。猜錯的話，直接拖動上面的區段。`;
   syncForm();
