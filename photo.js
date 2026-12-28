@@ -6,6 +6,22 @@ export async function readShot(file) {
   const get = async end => exif(new Uint8Array(await file.slice(0, end).arrayBuffer()));
   return await get(131072) ?? (/\.hei[cf]$/i.test(file.name) ? await get(file.size) : null);
 }
+const zoneOf = m => (m < 0 ? '-' : '+') + [Math.abs(m) / 60, Math.abs(m) % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':');
+// iPhone 捷徑的結果：第一行 timeline-recap，之後每行「時間 緯度 經度」，沒有位置的照片只有時間
+export function readList(text, from = '', to = '9') {
+  if (!text.startsWith('timeline-recap')) return null;
+  const out = [];
+  for (const l of text.split('\n').slice(1)) {
+    const m = l.trim().match(/^(\d{3,4})(-\S+) (-?[\d.,]+) (-?[\d.,]+)$/); if (!m) continue;
+    const time = Date.parse((+m[1] < 1000 ? +m[1] + 1911 : m[1]) + m[2].replace(/([+-]\d\d)(\d\d)$/, '$1:$2')), [lat, lng] = [m[3], m[4]].map(x => +x.replace(',', '.')); // 有些地區的小數點是逗號；民國年加回來
+    if (!time || !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng))) continue;
+    // 捷徑只給得出手機現在的時區；離得遠的地方用經度推，日期才不會差一天
+    let z = -new Date(time).getTimezoneOffset(); const near = Math.round(lng / 15) * 60; if (Math.abs(near - z) > 150) z = near;
+    const iso = new Date(time + z * 6e4).toISOString().slice(0, 19) + zoneOf(z);
+    if (iso.slice(0, 10) >= from && iso.slice(0, 10) <= to) out.push({ iso, time, lat, lng });
+  }
+  return out;
+}
 export function exif(b) {
   let o = -1;
   for (let i = 0; i < b.length - 14; i++) if (b[i] === 69 && b[i + 1] === 120 && b[i + 2] === 105 && b[i + 3] === 102 && !b[i + 4] && !b[i + 5] && (b[i + 6] === 73 || b[i + 6] === 77) && b[i + 7] === b[i + 6]) { o = i + 6; break; } // 「Exif」後面接 II 或 MM
@@ -33,7 +49,7 @@ export function exif(b) {
       const day = g[29]?.().replaceAll(':', '-'), h = g[7]?.(), at = day && h ? Date.parse(day + 'T00:00:00Z') + (h[0] * 3600 + h[1] * 60 + h[2]) * 1000 : NaN;
       let m = Math.round((utc - at) / 9e5) * 15;
       if (!(Math.abs(m) <= 840)) m = -new Date(local).getTimezoneOffset();
-      zone = (m < 0 ? '-' : '+') + [Math.abs(m) / 60, Math.abs(m) % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':');
+      zone = zoneOf(m);
     }
     const deg = (k, ref, neg) => { const x = g[k]?.(); return x?.length === 3 ? (x[0] + x[1] / 60 + x[2] / 3600) * (g[ref]?.().toUpperCase() === neg ? -1 : 1) : NaN; };
     const lat = deg(2, 1, 'S'), lng = deg(4, 3, 'W'), ok = Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng) && !(g[31]?.()[0] > 5000); // 誤差超過 5 公里的位置不能用

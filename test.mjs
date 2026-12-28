@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import { km, parseTimeline, segments, merge, repair, buildTrips, adminOf } from './core.js';
 import { findBeat, findChorus } from './beat.js';
-import { readShot, homes, guess, photoTimeline } from './photo.js';
+import { readShot, homes, guess, photoTimeline, readList } from './photo.js';
 const admin = JSON.parse(fs.readFileSync(new URL('./data/admin1.json', import.meta.url)));
 assert.equal(adminOf({ lat: 22.99, lng: 120.2 }, admin).n, '臺南市');
 assert.equal(adminOf({ lat: 26.2, lng: 127.7 }, admin).c, 'JP');
@@ -82,6 +82,9 @@ const roll = [...['01-03', '01-25', '02-14', '03-08', '04-20', '05-11'].flatMap(
 const lone = roll.filter(p => p.lat < 23 || p.lat > 30), house = homes(roll)[0];
 assert.ok(km(house, { lat: 25.04, lng: 121.53 }) < 1);
 for (const l of [roll, lone]) assert.deepEqual(buildTrips(parseTimeline(photoTimeline(l, house, admin)), admin, { ...opt, from: '2026-01-01', to: '2026-12-31' }).legs.map(l => [l.to.home ? 'Home' : l.to.name, l.vehicle]), [['台南', 'hsr'], ['Home', 'hsr'], ['大阪', 'plane'], ['Home', 'plane']]);
+// iPhone 捷徑的結果：沒位置的略過、逗號小數、民國年、時區沒冒號、國外用經度推時區、照日期剪掉多的
+assert.equal(readList('隨便貼的'), null);
+assert.deepEqual(readList(['timeline-recap', '2026-03-01T10:00:00+08:00 25.04 121.53', '2026-03-02T10:00:00+08:00  ', '115-03-03T10:00:00+0800 25,04 121,53', '2026-03-05T02:00:00+08:00 40.7 -74.0', '2027-01-01T09:00:00+08:00 25 121'].join('\n'), '2026-01-01', '2026-12-31').map(p => [p.iso.slice(0, 10), p.lat]), [['2026-03-01', 25.04], ['2026-03-03', 25.04], ['2026-03-04', 40.7]]);
 // 車上拍的（在路上、或有車速）不算去過；舊位置不算；有車速就用來猜；手動加的站當天回家
 {
   const P = (iso, lat, lng, x) => ({ iso: iso + ':00+08:00', time: Date.parse(iso + ':00+08:00'), lat, lng, ...x }), tp = [25.04, 121.53], tn = [22.99, 120.2];

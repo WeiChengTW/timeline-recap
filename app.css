@@ -20,8 +20,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 #year { appearance: none; background: none; border: 0; border-radius: 6px; padding: 0 30px 0 0; font: 900 58px/1.05 var(--serif); cursor: pointer; }
 #year option { font: 16px var(--ui); background: var(--deep); }
 #onlyPick { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--mist); font-size: 14px; }
-#only, #homeAt, #stops select { appearance: none; background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23ff8a3d' stroke-width='2'><path d='M1 1l5 5 5-5'/></svg>"); background-repeat: no-repeat; background-position: right 12px center; background-size: 12px; cursor: pointer; flex: 1; min-width: 0; background-color: var(--abyss); border: 1px solid var(--line); border-radius: 8px; padding: 8px 32px 8px 12px; color: var(--foam); }
-#only :is(option, optgroup), :is(#homeAt, #stops) option { background: var(--deep); }
+#only, #homeAt, #when, #stops select { appearance: none; background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23ff8a3d' stroke-width='2'><path d='M1 1l5 5 5-5'/></svg>"); background-repeat: no-repeat; background-position: right 12px center; background-size: 12px; cursor: pointer; flex: 1; min-width: 0; background-color: var(--abyss); border: 1px solid var(--line); border-radius: 8px; padding: 8px 32px 8px 12px; color: var(--foam); }
+#only :is(option, optgroup), :is(#homeAt, #when, #stops) option { background: var(--deep); }
 #sum { margin: 10px 0 0; color: var(--mist); }
 #legs h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 10px 22px 6px; background: var(--deep); font: 900 19px/1.3 var(--serif); }
 #legs li { position: relative; display: grid; grid-template-columns: 1fr 42px 30px; align-items: center; gap: 4px; padding: 0 12px 0 22px; }
@@ -151,6 +151,14 @@ dialog { background: var(--deep); color: var(--foam); border: 0; border-radius: 
 #byPhoto .promise { display: grid; grid-template-columns: 30px 1fr; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 10px; background: var(--shelf); font-size: 14px; }
 .promise svg { width: 30px; fill: none; stroke: var(--glow); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .promise b { display: block; font-size: 15px; }
 #byPhoto ul { margin: 0 0 20px; padding-left: 20px; list-style: disc; color: var(--mist); display: grid; gap: 6px; } #byPhoto .acts { flex-wrap: wrap; }
+#byPhoto h3 { font-size: 16px; margin: 0; } #short { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 18px; padding: 16px; border-radius: 12px; background: var(--shelf); } #short .btn { text-align: center; }
+#byPhoto #short p { font-size: 13.5px; color: var(--mist); margin: 0; } #when { width: 100%; margin-top: 7px; }
+#how { display: flex; gap: 12px; margin: 0 -16px; padding: 0 16px 6px; list-style: none; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 16px; scrollbar-width: none; }
+#how li { flex: 0 0 82%; scroll-snap-align: start; border-radius: 10px; background: var(--deep); padding: 12px 14px 14px; } #how b, #how span { display: block; } #how b { font-size: 16px; margin: 10px 0 4px; } #how span { font-size: 14px; color: var(--mist); }
+#how svg { display: block; width: 100%; border-radius: 8px; background: var(--abyss); } #how text { font: 600 12px var(--ui); fill: var(--foam); } #how .s { font-size: 10.5px; font-weight: 400; } #how .b { fill: #6db3ff; } #how .k { fill: var(--ink); }
+#how .ph { fill: #12304f; stroke: #5d7f9f; stroke-width: 3; } #how :is(.pop, .bar) { fill: #24486d; } #how :is(.app, .go) { fill: var(--glow); } #how .btn2 { fill: #2f7fe0; } #how .tap { fill: none; stroke: var(--glow); stroke-width: 3; } #how .ic { fill: none; stroke: #6db3ff; stroke-width: 1.8; }
+#byPhoto details { margin-bottom: 18px; } #byPhoto summary { cursor: pointer; padding: 8px 0; color: var(--mist); } #byPhoto details p { font-size: 14px; }
+#pasteBox { max-width: min(460px, 92vw); } #pasteBox h2 { font: 900 24px/1.3 var(--serif); margin: 0 0 10px; } #pasteBox p { margin: 0 0 16px; } #pasteBox textarea { width: 100%; box-sizing: border-box; margin-bottom: 12px; font-size: 16px; } #pasteMsg { color: var(--glow); } #pasteMsg:empty { display: none; }
 #homePick { font-size: 14px; color: var(--mist); } #homePick small { display: block; font-size: 13px; margin-top: 6px; }
 #homeAt { width: 100%; margin-top: 7px; font-size: 15px; }
 body:not(.byphoto) .checkTrips, .byphoto #repairRow { display: none; } #trips .checkTrips { width: 100%; margin-top: 12px; }
@@ -189,7 +197,7 @@ body:not(.byphoto) .checkTrips, .byphoto #repairRow { display: none; } #trips .c
   .busy #tabs { opacity: .4; }
   #trips header { padding: 14px 18px 10px; } #year { font-size: 42px; }
   #player #play { width: 48px; height: 48px; }
-  input:is([type=text], [type=date]), #only, #homeAt, #stops select { font-size: 16px; } /* 小於 16px 時 iPhone 會自動放大頁面 */
+  input:is([type=text], [type=date]), #only, #homeAt, #when, #stops select { font-size: 16px; } /* 小於 16px 時 iPhone 會自動放大頁面 */
   .range input { height: 36px; }
   .range input::-webkit-slider-thumb { width: 26px; height: 26px; }
   .veh, .eye { height: 44px; }

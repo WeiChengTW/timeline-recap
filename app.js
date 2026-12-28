@@ -1,5 +1,5 @@
 import { parseTimeline, segments, merge, repair, buildTrips, nameAt, adminOf } from './core.js';
-import { readShot, homes, photoTimeline } from './photo.js';
+import { readShot, homes, photoTimeline, readList } from './photo.js';
 import { findBeat, findChorus } from './beat.js';
 import { unzip } from './zip.js';
 import { Recap, loadAssets, vehicleSvg, sources, COLORS, MONTHS } from './render.js';
@@ -94,11 +94,13 @@ async function addPhotos(files, plan) {
   photos.push(...got);
   if (start) {
     if (!byPhoto) opt.pics = 'none'; // 預設只用位置，照片要使用者自己打開才放進影片
-    note = () => { $('#toast').hidden = true; $('#ckMsg').textContent = `用 ${photos.filter(p => p.lat != null && !p.day).length} 張照片的位置排好了。這些是推測的，不對的地方直接改。`; $('#ckBody').scrollTop = 0; if (!$('#check').open) $('#check').showModal(); };
+    askCheck();
     await fromPhotos();
   } else { $('#toast').hidden = true; await rebuild(); }
   $('#photoMsg').textContent = [`讀了 ${got.length} 張。`, noDate && `${noDate} 張沒有拍攝日期，未加入。請用原始檔，通訊軟體傳過的照片會遺失日期。`, byPhoto && placed < got.length && `${got.length - placed} 張沒有位置，排行程時沒有用到。`].filter(Boolean).join('');
 }
+// 排好後先請使用者檢查一次
+const askCheck = () => { note = () => { $('#toast').hidden = true; $('#ckMsg').textContent = `用 ${photos.filter(p => p.lat != null && !p.day).length} 張照片的位置排好了。這些是推測的，不對的地方直接改。`; $('#ckBody').scrollTop = 0; if (!$('#check').open) $('#check').showModal(); }; };
 async function fromPhotos() {
   await loadAdmin();
   const at = photos.filter(p => p.lat != null && !p.drop); if (!at.length) { photos.forEach(p => delete p.drop); throw new Error('至少要留一個地方。'); }
@@ -344,8 +346,8 @@ for (const f of $$('.pics')) {
   f.onchange = guard(async e => { const x = [...e.target.files]; e.target.value = ''; $('#byPhoto').close(); if (x.length) await addPhotos(x, !!f.closest('dialog')); });
 }
 for (const b of $$('.byPhoto')) b.onclick = () => $('#byPhoto').showModal();
-if (phone) $('#onePics').classList.add('main');
-for (const x of $$('#byPhoto [data-for]')) x.hidden = x.dataset.for !== (android ? 'android' : phone ? 'iphone' : 'desk');
+if (android) $('#onePics').classList.add('main');
+for (const x of $$('[data-for]')) x.hidden = !x.dataset.for.split(' ').includes(android ? 'android' : phone ? 'iphone' : 'desk');
 function photoUI() {
   $('#photoList').replaceChildren(...shown.map(p => el('li', {}, el('button', { title: '換掉這張', ariaLabel: '不要用這張照片', onclick: guard(() => { p.skip = true; return rebuild(); }) }, el('img', { src: p.url, alt: '' })))));
   $('#heic').hidden = !noHeic; $('#picSeg').hidden = $('#picWhy').hidden = !photos.some(p => p.file);
@@ -571,6 +573,35 @@ for (const x of $$('#sets button')) x.onclick = () => { $('#' + x.dataset.set).o
 for (const x of $$('#tabs button')) x.onclick = () => { if (!busy) tab(x.dataset.to); };
 $('#sound').ontoggle = wave;
 
+// ---------- iPhone 捷徑：網站選日期，捷徑讀相簿的時間和位置，回來貼上 ----------
+const year = new Date().getFullYear();
+$('#when').replaceChildren(...[0, 1, 2, 3].map(i => el('option', { value: year - i, textContent: `${year - i} 年` })), el('option', { value: '', textContent: '自己選日期' }));
+$('#whenFrom').value = `${year}-01-01`; $('#whenTo').value = `${year}-12-31`;
+$('#when').onchange = e => { const y = e.target.value; $('#whenDays').hidden = !!y; if (y) { $('#whenFrom').value = `${y}-01-01`; $('#whenTo').value = `${y}-12-31`; } };
+$('#runShort').onclick = guard(() => {
+  const a = $('#whenFrom').value, b = $('#whenTo').value; $('#whenTo').setCustomValidity(!a || !b || a > b ? '結束日要在開始日之後' : ''); if (!$('#whenTo').reportValidity()) return;
+  localStorage.recapRange = JSON.stringify([a, b]);
+  const next = new Date(b + 'T12:00:00Z'); next.setUTCDate(next.getUTCDate() + 1); // 捷徑比到當天零點，多給一天，回來再剪掉
+  location.href = `shortcuts://run-shortcut?name=TimelineRecap&input=text&text=${encodeURIComponent(a + '\n' + next.toISOString().slice(0, 10))}`;
+});
+async function takeList(text) {
+  let range = []; try { range = JSON.parse(localStorage.recapRange ?? '[]'); } catch { /* 沒記到就全部都用 */ }
+  const got = readList(text.trim(), ...range);
+  if (!got) throw new Error('剪貼簿裡不是捷徑的結果。請重新執行捷徑，再回來貼上。');
+  if (!got.length) throw new Error('這段時間沒有帶位置的照片。換個日期，或到「設定、隱私權、定位服務、相機」確認有開啟位置。');
+  photos = got; opt.pics = 'none'; picked = false; mine.vehicle = {}; mine.off = {}; setYear(got[0].iso.slice(0, 4) + '–' + got.at(-1).iso.slice(0, 4));
+  $('#pasteBox').close(); history.replaceState(null, '', location.pathname);
+  askCheck(); await fromPhotos();
+}
+const inBox = f => async e => { $('#pasteMsg').textContent = ''; try { await f(e); } catch (x) { console.warn(x); if ($('#pasteBox').open) $('#pasteMsg').textContent = x.message; else toast(x.message); } }; // 視窗開著時，提示要寫在視窗裡才看得到
+$('#paste').onclick = inBox(async () => {
+  let text; try { text = await navigator.clipboard.readText(); } catch { $('#pasteText').hidden = false; throw new Error('讀不到剪貼簿。請長按下面的格子，自己貼上。'); }
+  await takeList(text);
+});
+$('#pasteText').oninput = inBox(e => { const x = e.target.value; e.target.value = ''; return takeList(x); });
+const pasting = () => { if (location.hash === '#paste' && !$('#pasteBox').open) { $('#byPhoto').close(); $('#pasteBox').showModal(); } };
+addEventListener('hashchange', pasting);
+
 // ---------- 開場 ----------
 for (const f of $$('.file')) f.onchange = guard(async e => { const x = [...e.target.files]; e.target.value = ''; await open(x); });
 let over = 0;
@@ -579,7 +610,7 @@ addEventListener('dragleave', () => { over = Math.max(0, over - 1); if (!over) $
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', guard(async e => { e.preventDefault(); over = 0; $('#drop').hidden = true; const x = [...e.dataTransfer.files]; if (!busy) await (x.some(isPic) ? addPhotos(x) : open(x)); }));
 guard(async () => {
-  tab('trips', true);
+  tab('trips', true); pasting();
   const old = await globalThis.caches?.open('timeline').then(c => c.match('file')).catch(() => null);
   if (old) { $('#keep').checked = true; return open([new File([await old.blob()], 'Timeline.json')]); }
   await recap.setView({ w: 1920, h: 1080, pr: 1, style: 'satellite' });
