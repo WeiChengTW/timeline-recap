@@ -588,11 +588,18 @@ const year = new Date().getFullYear();
 $('#when').replaceChildren(...[0, 1, 2, 3].map(i => el('option', { value: year - i, textContent: `${year - i} 年` })), el('option', { value: '', textContent: '自己選日期' }));
 $('#whenFrom').value = `${year}-01-01`; $('#whenTo').value = `${year}-12-31`;
 $('#when').onchange = e => { const y = e.target.value; $('#whenDays').hidden = !!y; if (y) { $('#whenFrom').value = `${y}-01-01`; $('#whenTo').value = `${y}-12-31`; } };
+const DETAIL_NOTE = {
+  '^.{13}': '不漏掉當日來回與短途行程。照片多時，一整年可能要跑半小時到一小時。',
+  '^.{12}': '早上、白天、晚上各抓一張，速度快兩三倍，偶爾可能漏掉白天的短途當日來回。',
+  '^.{10}': '每天只抓一張，速度最快。過夜與多日旅行不會漏，但當日來回可能會漏掉。',
+};
+const syncDetail = () => { $('#detailNote').textContent = DETAIL_NOTE[$('#detail').value] ?? ''; };
+$('#detail').onchange = syncDetail; syncDetail();
 $('#runShort').onclick = guard(() => {
   const a = $('#whenFrom').value, b = $('#whenTo').value; $('#whenTo').setCustomValidity(!a || !b || a > b ? '結束日要在開始日之後' : ''); if (!$('#whenTo').reportValidity()) return;
   localStorage.recapRange = JSON.stringify([a, b]);
   const next = new Date(b + 'T12:00:00Z'); next.setUTCDate(next.getUTCDate() + 1); // 捷徑比到當天零點，多給一天，回來再剪掉
-  location.href = `shortcuts://run-shortcut?name=TravelRecap&input=text&text=${encodeURIComponent(a + '\n' + next.toISOString().slice(0, 10) + '\n^.{13}')}`; // 每小時查一張有位置的就夠，再少會漏掉地方
+  location.href = `shortcuts://run-shortcut?name=TravelRecap&input=text&text=${encodeURIComponent(a + '\n' + next.toISOString().slice(0, 10) + '\n' + $('#detail').value)}`;
 });
 async function takeList(text) {
   let range = []; try { range = JSON.parse(localStorage.recapRange ?? '[]'); } catch { /* 沒記到就全部都用 */ }
