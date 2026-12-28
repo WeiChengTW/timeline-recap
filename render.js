@@ -155,18 +155,20 @@ export class Recap {
     this.introEnd = t;
     const snap = (x, min) => { const b = opt.beat; if (!b) return x; const n = Math.round((x - b.phase) / b.period); return b.phase + (n + (b.phase + n * b.period < min ? 1 : 0)) * b.period; }; // 對到最近的拍點
     let lastX = mx(trip.home.lng); // 跨國際換日線時讓 x 連續，不會繞地球一圈
-    this.segs = legs.map((l, i) => {
+    this.segs = [];
+    for (const [i, l] of legs.entries()) {
       // 同一對地點的弧線依序向兩側展開
-      const pair = [l.from.key, l.to.key].sort().join('|'), n = seen[pair] = (seen[pair] ?? -1) + 1;
-      const flip = l.from.key < l.to.key ? 1 : -1, bend = flip * (.13 + (n % 2 ? -1 : 1) * Math.ceil(n / 2) * .055);
+      const pair = [l.from.key, l.to.key].sort().join('|'), fan = seen[pair] = (seen[pair] ?? -1) + 1;
+      const flip = l.from.key < l.to.key ? 1 : -1, bend = flip * (.13 + (fan % 2 ? -1 : 1) * Math.ceil(fan / 2) * .055);
       const photos = shown.has(l.stay) ? [] : (l.stay.photos ?? []).slice(0, 3);
       shown.add(l.stay);
-      const sec = opt.legSec * (km(l.from, l.to) > 400 ? 2 : 1); // 長途飛行給鏡頭多一點時間
-      const seg = { l, color: this.tint(i), pts: this.path(l, bend, lastX), t0: t, t1: snap(t + sec * .74, t + .15), photos }; // 抵達的瞬間踩在拍點上
+      const far = km(l.from, l.to) > 400 ? 2 : 1, B = opt.beat, n = B?.count ? Math.max(1, Math.round(opt.legSec / B.period)) * far : 0; // 長途給鏡頭多一倍時間
+      const sec = n ? n * B.period : opt.legSec * far, last = this.segs.at(-1);
+      const seg = { l, color: this.tint(i), pts: this.path(l, bend, lastX), t0: t, t1: n && last ? last.t1 + (n + (last.photos.length ? Math.ceil(1.9 / B.period) : 0)) * B.period : snap(t + sec * .74, t + .15), photos }; // 抵達的瞬間踩在拍點上
       seg.t2 = seg.t1 + sec * .26 + (photos.length ? 1.9 : 0);
       t = seg.t2; lastX = seg.pts.at(-1).x;
-      return seg;
-    });
+      this.segs.push(seg);
+    }
     this.outro = t;
     this.duration = t + (opt.stats ? 5.2 : 2.4);
     this.buildCamera();

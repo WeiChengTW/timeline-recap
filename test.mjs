@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { parseTimeline, segments, merge, repair, buildTrips, adminOf } from './core.js';
-import { findBeat } from './beat.js';
+import { findBeat, findChorus } from './beat.js';
 const admin = JSON.parse(fs.readFileSync(new URL('./data/admin1.json', import.meta.url)));
 assert.equal(adminOf({ lat: 22.99, lng: 120.2 }, admin).n, '臺南市');
 assert.equal(adminOf({ lat: 26.2, lng: 127.7 }, admin).c, 'JP');
@@ -47,6 +47,17 @@ for (const [bpm, off] of [[97, .31], [128, .12], [150.5, .2]]) {
   for (let i = 0; i < x.length; i++) { const s = i / rate - off, b = Math.floor(s / T), u = s - b * T, h = s - Math.floor(s / T * 2) * T / 2; x[i] = rnd() * .02 + (s < 0 ? 0 : Math.sin(330 * u) * Math.exp(-u * 18) * .8 + (b % 2 ? rnd() * Math.exp(-u * 25) * .3 : 0) + rnd() * Math.exp(-h * 90) * .1); }
   const g = findBeat(x, rate), last = off + Math.floor((60 - off) / T) * T, miss = ((last - g.phase) / g.period % 1 + 1) % 1; // 一分鐘後還踩在拍上
   assert.ok(Math.abs(60 / g.period - bpm) < .3 && Math.min(miss, 1 - miss) * g.period < .04, `${bpm} → ${60 / g.period}，誤差 ${miss}`);
+}
+// 副歌：主歌、副歌各出現數次，另有一段同樣大聲但只出現一次的獨奏
+for (const [bpm, form] of [[120, 'ivcvcsc'], [96, 'vvcvcs'], [140, 'ivvcsvc']]) {
+  const rate = 24000, T = 60 / bpm, off = .2, P = { i: [[0, 0, 0, 0], .15], v: [[0, 7, 9, 5], .35], c: [[5, 7, 4, 9], .8], s: [[2, 10, 3, 8], .8] };
+  const x = new Float32Array(Math.floor(rate * (off + form.length * 32 * T))); let r = 7;
+  for (let i = 0; i < x.length; i++) {
+    const s = i / rate - off, b = Math.max(0, Math.floor(s / T)), u = s - b * T, [ch, g] = P[form[Math.min(form.length - 1, b >> 5)]], f = 220 * 2 ** (ch[(b >> 2) % 4] / 12); r = r * 16807 % 2147483647;
+    x[i] = s < 0 ? 0 : g * (Math.sin(330 * u) * Math.exp(-u * 18) * .6 + [1, 1.26, 1.498].reduce((a, k) => a + Math.sin(2 * Math.PI * f * k * s) * .12, 0) + (r / 1073741823 - 1) * Math.exp(-(u % (T / 2)) * 60) * .15);
+  }
+  const want = off + form.indexOf('c') * 32 * T, got = findChorus(x, rate, findBeat(x, rate));
+  assert.ok(Math.abs(got - want) < .1, `${bpm} ${form}：應為 ${want}，得到 ${got}`);
 }
 console.log('ok');
 if (process.argv[2]) {

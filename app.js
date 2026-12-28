@@ -1,5 +1,5 @@
 import { parseTimeline, segments, merge, repair, buildTrips } from './core.js';
-import { findBeat } from './beat.js';
+import { findBeat, findChorus } from './beat.js';
 import { unzip } from './zip.js';
 import { Recap, loadAssets, vehicleSvg, sources, COLORS, MONTHS } from './render.js';
 
@@ -11,6 +11,7 @@ const VEH = { hsr: '高鐵', train: '火車', car: '汽車', taxi: '計程車', 
 const ratio = (r, h) => `<i style="--r:${r};--h:${h}"></i>`, thumb = l => `<img src="data/${l}.jpg" alt="">`;
 const SEG = {
   ratio: [['9:16', '9:16', ratio('9/16', 1)], ['4:5', '4:5', ratio('4/5', .9)], ['1:1', '1:1', ratio('1', .8)], ['16:9', '16:9', ratio('16/9', .6)]],
+  sync: [['count', '固定拍數'], ['snap', '微調時間'], ['off', '不卡點']], beats: [['1', '1 拍'], ['2', '2 拍'], ['3', '3 拍'], ['4', '4 拍']],
   pr: [['0.6666667', '720p'], ['1', '1080p'], ['2', '4K']], fps: [['30', '30'], ['60', '60']],
   style: [['satellite', '衛星空照', thumb('s2cloudless-2024')], ['night', '夜間燈光', thumb('blackmarble')]],
   route: [['arc', '弧線'], ['track', '實際軌跡']], paint: [['multi', '彩色'], ['one', '單色']], icon: [['auto', '依實際情況'], ['plane', '一律飛機']],
@@ -22,7 +23,7 @@ for (const f of $$('[data-seg]')) {
   f.append(box);
 }
 const FMT = { awayKm: v => v + ' 公里', minStay: v => v < 60 ? v + ' 分鐘' : (v / 60).toFixed(1).replace('.0', '') + ' 小時', legSec: v => (+v).toFixed(2) + ' 秒', line: v => Math.round(v * 100) + '%', vol: v => v + '%', fadeIn: v => +v ? v + ' 秒' : '關', fadeOut: v => +v ? v + ' 秒' : '關' };
-const opt = { title: '', home: 'Home', style: 'satellite', route: 'arc', icon: 'auto', legSec: .8, intro: true, stats: true, ratio: '9:16', pr: '1', fps: '30', awayKm: 40, minStay: 60, repair: true, mergeKm: 45, from: '', to: '', only: '', line: 1, vol: 100, fadeIn: 0, fadeOut: 2.5, onBeat: true, paint: 'multi', color: '#ff8a3d' };
+const opt = { title: '', home: 'Home', style: 'satellite', route: 'arc', icon: 'auto', legSec: .8, intro: true, stats: true, ratio: '9:16', pr: '1', fps: '30', awayKm: 40, minStay: 60, repair: true, mergeKm: 45, from: '', to: '', only: '', line: 1, vol: 100, fadeIn: 0, fadeOut: 2.5, sync: 'count', beats: '2', onChorus: true, paint: 'multi', color: '#ff8a3d' };
 // 手動修改的內容：地點名稱、隱藏、交通工具、略過的移動
 let mine = { names: {}, hide: {}, vehicle: {}, off: {} };
 try { const s = JSON.parse(localStorage.recap ?? '{}'); Object.assign(opt, s.opt); Object.assign(mine, s.mine); } catch { /* 設定損毀就用預設值 */ }
@@ -126,17 +127,27 @@ async function refresh() {
   if (me === prepId) { box.hidden = !sources.blurry; if (sources.blurry) box.textContent = '近景改用 NASA 備援地圖，會比較模糊'; }
 }
 let prepId = 0;
-const arrange = () => recap.setTrip({ ...trip, legs: trip.legs.filter(l => !l.off) }, { ...opt, legSec: +opt.legSec, beat: beat() });
+function arrange() {
+  const set = () => recap.setTrip({ ...trip, legs: trip.legs.filter(l => !l.off) }, { ...opt, legSec: +opt.legSec, beat: beat() });
+  set();
+  if (music && opt.onChorus && recap.segs.length) { music.start = Math.max(0, music.chorus - recap.segs[0].t1); set(); } // 第一次抵達就是副歌進來的那一拍
+}
 $('#fit60').onclick = guard(async () => {
   pause();
   while (recap.duration > 60 && opt.legSec > .2) { opt.legSec = Math.round((opt.legSec - .05) * 100) / 100; arrange(); }
   syncForm(); await refresh();
   if (recap.duration > 60) toast('已經是最快的節奏，還是超過 60 秒。用「只看」選短一點的範圍，或隱藏幾段行程。');
 });
-$('#sample').onclick = guard(async () => { const r = await fetch('data/sample.json'); await open([new File([await r.blob()], 'sample.json')]); toast('這是虛構的範例。到「資料與旅行判定」可以換成你自己的時間軸。'); });
+$('#sample').onclick = guard(async () => { const r = await fetch('data/sample.json'); await open([new File([await r.blob()], 'sample.json')]); toast('這是虛構的範例。到「資料」可以換成你自己的時間軸。'); });
 
 // ---------- 表單 ----------
 function syncForm() {
+  if (music) { // 拍數和「節奏」是同一個設定的兩種寫法
+    const n = Math.max(1, Math.round(opt.legSec / music.beat.period)), bpm = Math.round(60 / music.beat.period);
+    opt.beats = String(n);
+    $('#bpm').textContent = { count: `這首約 ${bpm} BPM。超過 400 公里的移動會用兩倍，也就是 ${n * 2} 拍。`, snap: `這首約 ${bpm} BPM。照「節奏」設定的時間走，只把每次抵達移到最近的拍點。`, off: '照「節奏」設定的時間走，不管音樂的拍點。' }[opt.sync];
+    $('#beats').hidden = opt.sync !== 'count';
+  }
   for (const i of $$('[data-opt]')) i.type === 'radio' ? i.checked = i.value === opt[i.dataset.opt] : i.type === 'checkbox' ? i.checked = opt[i.dataset.opt] : i.value = opt[i.dataset.opt];
   for (const i of $$('input[type=range]')) i.style.setProperty('--p', (i.value - i.min) / (i.max - i.min) * 100 + '%');
   document.body.classList.toggle('one', opt.paint === 'one');
@@ -149,7 +160,7 @@ function syncForm() {
 }
 // 設定標題旁顯示目前的內容，不用展開就看得到
 function hints() {
-  const text = { pace: FMT.legSec(opt.legSec), photos: photos.length ? `${photos.length} 張` : '', music: music?.name ?? '' };
+  const text = { pace: FMT.legSec(opt.legSec), photos: photos.length ? `${photos.length} 張` : '還沒加入', music: music?.name ?? '可自動卡點', look: opt.style === 'night' ? '夜間燈光' : '衛星空照', places: trip ? `${trip.places.length} 個` : '', data: fixed?.fixes.length && opt.repair ? '已自動修正' : '' };
   for (const x of $$('[data-hint]')) x.textContent = text[x.dataset.hint];
   $('#undo').hidden = !Object.values(mine).some(o => Object.keys(o).length);
 }
@@ -158,7 +169,8 @@ let timer;
 for (const i of $$('[data-opt]')) i.addEventListener('input', () => {
   const k = i.dataset.opt, v = i.type === 'checkbox' ? i.checked : i.type === 'range' ? +i.value : i.value;
   if (i.type === 'date' && !v) return;
-  opt[k] = v; syncForm();
+  opt[k] = v; if (k === 'beats') opt.legSec = v * music.beat.period;
+  syncForm();
   if (['vol', 'fadeIn', 'fadeOut'].includes(k)) { save(); resound(); return; }
   clearTimeout(timer);
   timer = setTimeout(guard(['from', 'to', 'awayKm', 'minStay', 'repair', 'home'].includes(k) ? rebuild : refresh), 250);
@@ -239,13 +251,15 @@ $('#music').onchange = guard(async e => {
   e.target.value = ''; pause();
   const d = buf.getChannelData(0), n = 240, step = Math.floor(d.length / n), peaks = Array.from({ length: n }, (_, i) => { let m = 0; for (let k = i * step; k < (i + 1) * step; k += 16) m = Math.max(m, Math.abs(d[k])); return m; }), top = Math.max(...peaks, .01);
   music = { buf, name: f.name, start: 0, peaks: peaks.map(p => p / top), beat: findBeat(d, buf.sampleRate) };
-  $('#bpm').textContent = `偵測到約 ${Math.round(60 / music.beat.period)} BPM。想切換得更快或更慢，調「節奏」。`;
-  $('#mix').hidden = false; hints(); await refresh(); $('#mix').scrollIntoView({ block: 'nearest' });
+  music.chorus = findChorus(d, buf.sampleRate, music.beat);
+  $('#chorusAt').textContent = `副歌大約從 ${clock(music.chorus)} 開始。猜錯的話，直接拖動上面的區段。`;
+  syncForm();
+  $('#mix').hidden = false; hints(); $('#wave').scrollIntoView({ block: 'nearest' }); await refresh();
 });
 $('#noMusic').onclick = guard(() => { pause(); music = null; $('#mix').hidden = true; $('#musicMsg').textContent = '沒有配樂。'; hints(); return refresh(); });
 // 影片時間裡的拍點：歌曲從 start 秒開始放，所以要扣掉
-const beat = () => music && opt.onBeat ? { period: music.beat.period, phase: ((music.beat.phase - music.start) % music.beat.period + music.beat.period) % music.beat.period } : null;
-const moved = guard(async () => { if (opt.onBeat) { pause(); await refresh(); } else resound(); });
+const beat = () => music && opt.sync !== 'off' ? { count: opt.sync === 'count', period: music.beat.period, phase: ((music.beat.phase - music.start) % music.beat.period + music.beat.period) % music.beat.period } : null;
+const moved = guard(async () => { if (opt.sync !== 'off') { pause(); await refresh(); } else resound(); });
 
 // 預覽和匯出共用：從影片第 at 秒開始播，回傳音源節點
 function soundtrack(ctx, at) {
@@ -265,7 +279,7 @@ function wave() {
   $('#musicMsg').textContent = `${music.name}，從 ${clock(music.start)} 開始${L < recap.duration ? '，歌曲比影片短，會重複播放' : ''}`;
   Object.assign($('#wave'), { ariaValueMax: L.toFixed(0), ariaValueNow: music.start.toFixed(0), ariaValueText: clock(music.start) });
 }
-function cue(x) { music.start = Math.min(Math.max(0, x), Math.max(0, music.buf.duration - 1)); wave(); }
+function cue(x) { opt.onChorus = $('[data-opt=onChorus]').checked = false; music.start = Math.min(Math.max(0, x), Math.max(0, music.buf.duration - 1)); wave(); }
 {
   const b = $('#wave'); let from = null;
   b.onpointerdown = e => { b.setPointerCapture(e.pointerId); const r = b.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * music.buf.duration; if (at < music.start || at > music.start + recap.duration) cue(at); from = at - music.start; };
@@ -444,6 +458,7 @@ function tab(to, stay) {
   for (const x of $$('#tabs button')) x.ariaPressed = x.dataset.to === b.tab;
   if (raw && !busy) { strip(); head(); wave(); }
 }
+for (const x of $$('#sets button')) x.onclick = () => { $('#' + x.dataset.set).open = true; for (const y of $$('#sets button')) y.ariaPressed = x === y; $('#groups').scrollTop = 0; };
 for (const x of $$('#tabs button')) x.onclick = () => { if (!busy) tab(x.dataset.to); };
 $('#sound').ontoggle = wave;
 
