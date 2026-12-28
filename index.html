@@ -26,7 +26,7 @@
     <h1>這一年，<br>你去了哪裡？</h1>
     <p>放進 Google 地圖的 Timeline.json，做成一支年度回顧影片。</p>
     <label class="btn main"><input type="file" class="file" multiple>選擇 Timeline.json</label>
-    <button class="btn byPhoto">沒有時間軸，<span data-for="iphone">用 iPhone 捷徑做</span><span data-for="android desk">用照片做</span></button>
+    <button class="btn byPhoto">沒有時間軸，<span data-for="iphone">用照片做</span><span data-for="android desk">用照片做</span></button>
     <button class="btn" id="sample">先用範例試試</button>
     <p class="hint">檔案只在你的裝置上讀取，不會上傳。地圖圖片會從 NASA 和 EOX 下載，對方會知道你看了哪些區域。</p>
     <details><summary>怎麼取得這個檔案</summary>
@@ -130,10 +130,10 @@
 
 <dialog id="byPhoto" aria-labelledby="bpT">
   <h2 id="bpT">用照片做旅行回顧</h2>
-  <p data-for="iphone">選一段時間，捷徑會從相簿找出那段時間照片的拍攝時間和位置，排成一站一站的旅行。</p>
+  <p data-for="iphone">選幾張去過的地方的照片，網站會依拍攝時間和位置，排成一站一站的旅行。</p>
   <p data-for="android desk">選幾張去過的地方的照片，網站會依拍攝時間和位置，排成一站一站的旅行。</p>
   <p class="promise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span><b>只讀時間和位置，不使用照片內容</b>照片不會上傳，也不會保存。影片裡預設不會出現你的照片。</span></p>
-  <section id="short" data-for="iphone">
+  <section id="short" data-for="soon">
     <a class="btn" href="TimelineRecap.shortcut" download>安裝捷徑（只要一次）</a>
     <label>哪段時間的照片<select id="when"></select></label>
     <div class="two" id="whenDays" hidden><label>從<input type="date" id="whenFrom"></label><label>到<input type="date" id="whenTo"></label></div>
@@ -143,8 +143,8 @@
     <p>往左滑看下一步。圖是示意圖，不同 iOS 版本的字會有一點不一樣。請用 Safari 開這個網站，LINE 或 Instagram 裡打開的可能不能用。</p>
   </section>
   <ul data-for="android"><li>請從「檔案」或「瀏覽」選，不要從相簿選，相簿會拿掉位置。</li><li>相機照片通常在 DCIM 的 Camera 資料夾，可以長按後多選。</li></ul>
-  <ul data-for="desk"><li>直接選整個資料夾最快，幾千張也可以。每張只讀開頭一小段。</li><li>請用相機原始檔，通訊軟體傳過的照片沒有位置。</li><li>照片在 iPhone 裡的話，用手機的 Safari 開這個網站，可以自動讀取一整年。</li></ul>
-  <details data-for="iphone"><summary>不裝捷徑，自己選照片</summary><p><b>一次選 50 張以內。</b>每個地點挑一兩張、住家附近挑幾張就夠，可以分幾次加。</p><p>iPhone 會先把選到的照片一張一張複製，全部好了才交給網站，選幾百張會等非常久。</p><p>選照片時先點下方的「選項」，打開「位置」，不然讀不到地點。</p><label class="btn"><input type="file" class="pics" accept="image/*" multiple>選擇照片</label></details>
+  <ul data-for="desk"><li>直接選整個資料夾最快，幾千張也可以。每張只讀開頭一小段。</li><li>請用相機原始檔，通訊軟體傳過的照片沒有位置。</li></ul>
+  <details data-for="iphone" open><summary>選照片前先看</summary><p><b>一次選 50 張以內。</b>每個地點挑一兩張、住家附近挑幾張就夠，可以分幾次加。</p><p>iPhone 會先把選到的照片一張一張複製，全部好了才交給網站，選幾百張會等非常久。</p><p>選照片時先點下方的「選項」，打開「位置」，不然讀不到地點。</p><label class="btn"><input type="file" class="pics" accept="image/*" multiple>選擇照片</label></details>
   <div class="acts"><label class="btn main" data-for="desk"><input type="file" class="pics" webkitdirectory multiple>選擇資料夾</label><label class="btn" id="onePics" data-for="android desk"><input type="file" class="pics" accept="image/*" multiple>選擇照片</label><form method="dialog"><button class="btn">取消</button></form></div>
 </dialog>
 <dialog id="pasteBox" aria-labelledby="psT">
