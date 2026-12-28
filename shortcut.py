@@ -1,5 +1,6 @@
 """產生 iPhone 捷徑：收到「開始日\n結束日」，讀出那段時間照片的時間和位置，放進剪貼簿後打開網站。
-要由 Apple 簽署才裝得起來，見 .github/workflows/shortcut.yml"""
+簽過才裝得起來。在登入 iCloud 的 Mac 上：
+python3 shortcut.py && shortcuts sign --mode anyone --input TimelineRecap.wflow --output TimelineRecap.shortcut"""
 import plistlib, uuid
 
 SITE = 'https://weichengtw.github.io/timeline-recap/#paste'
