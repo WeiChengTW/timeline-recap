@@ -8,13 +8,16 @@ permissions:
   contents: read
 jobs:
   sign:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15-intel, macos-14, macos-15, macos-26] } # 機器常不夠，哪台先有空就用哪台的結果
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: python3 shortcut.py && shortcuts sign --mode anyone --input TimelineRecap.wflow --output TimelineRecap.shortcut && ls -l TimelineRecap.shortcut
       - uses: actions/upload-artifact@v4
-        with: { name: shortcut, path: TimelineRecap.shortcut }
+        with: { name: "shortcut-${{ matrix.os }}", path: TimelineRecap.shortcut }
       - name: probe
         if: always()
         run: |
