@@ -57,7 +57,7 @@ export function findChorus(x, rate, { period, phase }) {
   }
   const z = a => { const m = avg(a), sd = Math.sqrt(avg(a.map(v => (v - m) ** 2))) || 1; return a.map(v => (v - m) / sd); }, at = Array.from({ length: M }, (_, i) => i);
   const A = z(at.map(i => avg(vol.slice(i, i + W)))), B = z(at.map(i => i < 8 ? 0 : avg(vol.slice(i, i + 8)) - avg(vol.slice(i - 8, i)))), C = z([...again]), K = z(at.map(i => avg(kick.slice(i, i + W))));
-  const ok = at.filter(i => phase + i * period >= 6 && i <= N - W), score = i => A[i] + B[i] + .7 * C[i] + K[i]; // 前 6 秒留給開場
+  const ok = at.filter(i => phase + i * period >= 6 && i <= N - W), score = i => A[i] + Math.min(2, B[i]) + .7 * C[i] + K[i]; // 前 6 秒留給開場
   if (!ok.length) return phase;
   const top = Math.max(...ok.map(score)), first = ok.find(i => score(i) >= top * .85); // 副歌會出現好幾次，用最早的那次
   const best = ok.filter(i => i >= first && i < first + 8).reduce((a, b) => score(b) > score(a) ? b : a);
