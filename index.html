@@ -14,6 +14,7 @@
     <label id="yearPick"><select id="year" aria-label="年份"></select></label>
     <label id="onlyPick">只看<select id="only"></select></label>
     <p id="sum"></p>
+    <button class="btn checkTrips">檢查行程</button>
   </header>
   <div id="legs"></div>
 </section>
@@ -25,6 +26,7 @@
     <h1>這一年，<br>你去了哪裡？</h1>
     <p>放進 Google 地圖的 Timeline.json，做成一支年度回顧影片。</p>
     <label class="btn main"><input type="file" class="file" multiple>選擇 Timeline.json</label>
+    <button class="btn byPhoto">沒有時間軸，用照片做</button>
     <button class="btn" id="sample">先用範例試試</button>
     <p class="hint">檔案只在你的裝置上讀取，不會上傳。地圖圖片會從 NASA 和 EOX 下載，對方會知道你看了哪些區域。</p>
     <details><summary>怎麼取得這個檔案</summary>
@@ -82,9 +84,12 @@
       <label class="check"><input type="checkbox" data-opt="stats">片尾顯示年度統計</label>
     </div></details>
     <details name="set" id="pics"><summary></summary><div>
-      <p class="hint">照片會依拍攝時間放到當時停留的地點，每站最多 3 張。點一下縮圖可以移除。</p>
+      <p class="hint">照片會依拍攝時間放到當時停留的地點，每站最多 3 張。點一下縮圖會換掉那張。</p>
+      <fieldset data-seg="pics" id="picSeg"><legend>把照片放進影片</legend></fieldset>
+      <p class="hint" id="picWhy">選「不放」只會用到照片的時間和位置。選其他兩個才會打開照片，一樣只在你的裝置上，不會上傳。</p>
+      <p class="hint" id="heic" hidden>這個瀏覽器打不開 HEIC 照片，所以只用了它的位置。用 iPhone 或 Mac 的 Safari 就能放進影片。</p>
       <ul id="photoList"></ul>
-      <label class="btn"><input type="file" id="photos" accept="image/*" multiple>加入照片</label>
+      <label class="btn"><input type="file" class="pics" accept="image/*" multiple>加入照片</label>
       <p id="photoMsg" class="hint" role="status"></p>
     </div></details>
     <details name="set" id="spots"><summary></summary><div>
@@ -93,14 +98,16 @@
       <ul id="places"></ul>
     </div></details>
     <details name="set" id="source"><summary></summary><div>
+      <button class="btn checkTrips">檢查行程</button>
       <div class="two"><label>從<input type="date" data-opt="from"></label><label>到<input type="date" data-opt="to"></label></div>
       <label class="range">離家多遠才算一趟旅行<output data-out="awayKm"></output><input type="range" data-opt="awayKm" min="5" max="150" step="5"></label>
       <label class="range">至少停留多久才算到訪<output data-out="minStay"></output><input type="range" data-opt="minStay" min="10" max="360" step="10"></label>
-      <label class="check"><input type="checkbox" data-opt="repair">修正 Google 的斷訊跳動與誤判的交通工具</label>
+      <label class="check" id="repairRow"><input type="checkbox" data-opt="repair">修正 Google 的斷訊跳動與誤判的交通工具</label>
       <label class="check"><input type="checkbox" id="keep">把這份資料記在這台裝置，下次打開不用重選。公用電腦請不要勾。</label>
       <details id="fixes"><summary></summary><ul></ul></details>
       <button class="btn" id="undo" hidden>還原手動修改</button>
       <label class="btn"><input type="file" class="file" multiple>換一份時間軸</label>
+      <button class="btn byPhoto">用照片重排行程</button>
     </div></details>
   </div>
   <footer>
@@ -121,6 +128,30 @@
   <button data-to="out"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 14v6h16v-6"/></svg>匯出</button>
 </nav>
 
+<dialog id="byPhoto" aria-labelledby="bpT">
+  <h2 id="bpT">用照片做旅行回顧</h2>
+  <p>選幾張去過的地方的照片，網站會依拍攝時間和位置，排成一站一站的旅行。</p>
+  <p class="promise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span><b>只讀時間和位置，不使用照片內容</b>照片不會上傳，也不會保存。影片裡預設不會出現你的照片。</span></p>
+  <ul data-for="iphone"><li>選照片時先點下方的「選項」，打開「位置」，不然讀不到地點。</li><li>不用全選。每個地點挑一兩張、住家附近也挑幾張就夠，選越多等越久。</li><li>可以分幾次加。</li></ul>
+  <ul data-for="android"><li>請從「檔案」或「瀏覽」選，不要從相簿選，相簿會拿掉位置。</li><li>相機照片通常在 DCIM 的 Camera 資料夾，可以長按後多選。</li></ul>
+  <ul data-for="desk"><li>直接選整個資料夾最快，幾千張也可以。每張只讀開頭一小段。</li><li>請用相機原始檔，通訊軟體傳過的照片沒有位置。</li></ul>
+  <div class="acts"><label class="btn main" data-for="desk"><input type="file" class="pics" webkitdirectory multiple>選擇資料夾</label><label class="btn" id="onePics"><input type="file" class="pics" accept="image/*" multiple>選擇照片</label><form method="dialog"><button class="btn">取消</button></form></div>
+</dialog>
+<dialog id="check" aria-labelledby="ckT">
+  <header><h2 id="ckT">行程對嗎？</h2><p id="ckMsg">這些是從照片推測的，不對的地方直接改。</p></header>
+  <div id="ckBody">
+    <label id="homePick">你住在哪一帶<select id="homeAt"></select></label>
+    <h3>去過的地方</h3>
+    <ul id="stops"></ul>
+    <button class="btn quiet" id="undrop" hidden>放回刪掉的地方</button>
+    <form id="addStop"><h3>補上沒拍照的地方</h3>
+      <label>地點<input type="text" id="stopName" autocomplete="off" placeholder="例如：台中、東京" aria-describedby="stopHits"></label>
+      <div id="stopHits" role="group" aria-label="符合的地點"></div>
+      <div class="two"><label>哪天到<input type="date" id="stopFrom" required></label><label>哪天離開<input type="date" id="stopTo" required></label></div>
+      <button class="btn">加入行程</button></form>
+  </div>
+  <form method="dialog"><button class="btn main">完成，看影片</button></form>
+</dialog>
 <dialog id="done" aria-label="匯出完成"><div id="result"></div><p></p><div class="acts"><button class="btn main" id="share" hidden>存到相簿或分享</button><a class="btn main">下載</a><button class="btn" id="back" autofocus>回到編輯</button></div></dialog>
 <div id="drop" hidden>放開就會匯入這個檔案</div>
 <div id="toast" role="alert" hidden></div>

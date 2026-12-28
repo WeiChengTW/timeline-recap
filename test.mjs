@@ -1,8 +1,9 @@
 // node test.mjs [Timeline.json]：核心邏輯自我檢查
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { parseTimeline, segments, merge, repair, buildTrips, adminOf } from './core.js';
+import { km, parseTimeline, segments, merge, repair, buildTrips, adminOf } from './core.js';
 import { findBeat, findChorus } from './beat.js';
+import { readShot, homes, guess, photoTimeline } from './photo.js';
 const admin = JSON.parse(fs.readFileSync(new URL('./data/admin1.json', import.meta.url)));
 assert.equal(adminOf({ lat: 22.99, lng: 120.2 }, admin).n, '臺南市');
 assert.equal(adminOf({ lat: 26.2, lng: 127.7 }, admin).c, 'JP');
@@ -58,6 +59,41 @@ for (const [bpm, form] of [[120, 'ivcvcsc'], [96, 'vvcvcs'], [140, 'ivvcsvc']]) 
   }
   const want = off + form.indexOf('c') * 32 * T, got = findChorus(x, rate, findBeat(x, rate));
   assert.ok(Math.abs(got - want) < .1, `${bpm} ${form}：應為 ${want}，得到 ${got}`);
+}
+// 照片：自己組出 EXIF（iPhone 是 MM、有些相機是 II），HEIC 的檔頭可能放在很後面
+const tiff = (le, zone, gps = true) => {
+  const b = new DataView(new ArrayBuffer(400)), u2 = (p, v) => b.setUint16(p, v, le), u4 = (p, v) => b.setUint32(p, v, le), str = (p, s) => [...s].forEach((c, i) => b.setUint8(p + i, c.charCodeAt()));
+  const ent = (p, tag, type, n, v) => { u2(p, tag); u2(p + 2, type); u4(p + 4, n); typeof v === 'string' ? str(p + 8, v) : u4(p + 8, v); }, dms = (p, a) => a.forEach((v, i) => { u4(p + i * 8, Math.round(v * 100)); u4(p + i * 8 + 4, 100); });
+  str(0, le ? 'II' : 'MM'); u2(2, 42); u4(4, 8); u2(8, gps ? 2 : 1); ent(10, 0x8769, 4, 1, 50); if (gps) ent(22, 0x8825, 4, 1, 100);
+  u2(50, zone ? 2 : 1); ent(52, 0x9003, 2, 20, 200); if (zone) ent(64, 0x9011, 2, 7, 224); str(200, '2026:03:25 09:45:20'); str(224, zone);
+  u2(100, 6); ent(102, 1, 2, 2, 'S'); ent(114, 2, 5, 3, 240); ent(126, 3, 2, 2, 'E'); ent(138, 4, 5, 3, 264); ent(150, 7, 5, 3, 288); ent(162, 29, 2, 11, 312); dms(240, [34, 41, 21.6]); dms(264, [135, 30, 0]); dms(288, [0, 45, 20]); str(312, '2026:03:25');
+  return new Uint8Array(b.buffer);
+};
+const pic = (pad, t, name) => new File([new Uint8Array(pad), 'Exif\0\0', t, new Uint8Array(5000)], name);
+for (const [f, zone] of [[pic(10, tiff(true, ''), 'a.jpg'), '+09:00'], [pic(10, tiff(false, '+08:00'), 'b.jpg'), '+08:00'], [pic(900000, tiff(false, '+09:00'), 'c.HEIC'), '+09:00']]) {
+  const s = await readShot(f);
+  assert.ok(s.iso === '2026-03-25T09:45:20' + zone && Math.abs(s.lat + 34.6893) < 1e-3 && Math.abs(s.lng - 135.5) < 1e-6, JSON.stringify(s));
+}
+assert.equal((await readShot(pic(10, tiff(false, '+08:00', false), 'd.jpg'))).lat, undefined);
+assert.equal(await readShot(new File(['no exif'], 'e.png')), null);
+// 住台北，一月去台南、三月去大阪，中間兩個月沒照片要當作回過家
+const shot = (day, h, lat, lng, zone = '+08:00') => { const iso = `2026-${day}T${String(h).padStart(2, '0')}:00:00${zone}`; return { iso, time: Date.parse(iso), lat, lng }; };
+const roll = [...['01-03', '01-25', '02-14', '03-08', '04-20', '05-11'].flatMap(d => [shot(d, 22, 25.04, 121.53)]), shot('01-17', 12, 22.99, 120.2), shot('01-18', 12, 22.99, 120.2), shot('03-21', 15, 34.69, 135.5, '+09:00'), shot('03-23', 10, 34.69, 135.5, '+09:00')];
+const lone = roll.filter(p => p.lat < 23 || p.lat > 30), house = homes(roll)[0];
+assert.ok(km(house, { lat: 25.04, lng: 121.53 }) < 1);
+for (const l of [roll, lone]) assert.deepEqual(buildTrips(parseTimeline(photoTimeline(l, house, admin)), admin, { ...opt, from: '2026-01-01', to: '2026-12-31' }).legs.map(l => [l.to.home ? 'Home' : l.to.name, l.vehicle]), [['台南', 'hsr'], ['Home', 'hsr'], ['大阪', 'plane'], ['Home', 'plane']]);
+// 車上拍的（在路上、或有車速）不算去過；舊位置不算；有車速就用來猜；手動加的站當天回家
+{
+  const P = (iso, lat, lng, x) => ({ iso: iso + ':00+08:00', time: Date.parse(iso + ':00+08:00'), lat, lng, ...x }), tp = [25.04, 121.53], tn = [22.99, 120.2];
+  const go = l => buildTrips(parseTimeline(photoTimeline(l, house, admin)), admin, { ...opt, from: '2026-01-01', to: '2026-12-31' }).legs;
+  const base = [P('2026-06-05T20:00', ...tp), P('2026-06-06T12:00', ...tn), P('2026-06-07T15:00', ...tn)];
+  const names = l => go(l).map(x => x.to.home ? 'Home' : x.to.name);
+  assert.deepEqual(names([...base, P('2026-06-06T10:30', 24.15, 120.67)]), ['台南', 'Home']);
+  assert.deepEqual(names([...base, P('2026-06-06T10:30', 24.0, 121.6, { speed: 90 })]), ['台南', 'Home']);
+  assert.deepEqual(names([...base, P('2026-06-06T11:59', ...tp)]), ['台南', 'Home']);
+  assert.equal(go(base)[1].day, '2026-06-07');
+  const [a, b] = [tp, [24.15, 120.67]].map(([lat, lng]) => ({ lat, lng }));
+  assert.deepEqual([0, 100, 280, 800].map(v => guess(a, b, 5, admin, v)), ['in passenger vehicle', 'in passenger vehicle', 'high speed rail', 'flying']);
 }
 console.log('ok');
 if (process.argv[2]) {

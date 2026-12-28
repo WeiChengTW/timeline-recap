@@ -1,0 +1,118 @@
+// 只用照片的時間和 GPS 排出行程（純函式）：讀檔頭、猜住家、猜交通工具，產生和 Timeline.json 一樣的格式
+import { km, onLand } from './core.js';
+
+// 照片的時間和位置寫在檔頭（EXIF），不用讀整張；HEIC 偶爾放在後面，找不到才讀全部
+export async function readShot(file) {
+  const get = async end => exif(new Uint8Array(await file.slice(0, end).arrayBuffer()));
+  return await get(131072) ?? (/\.hei[cf]$/i.test(file.name) ? await get(file.size) : null);
+}
+export function exif(b) {
+  let o = -1;
+  for (let i = 0; i < b.length - 14; i++) if (b[i] === 69 && b[i + 1] === 120 && b[i + 2] === 105 && b[i + 3] === 102 && !b[i + 4] && !b[i + 5] && (b[i + 6] === 73 || b[i + 6] === 77) && b[i + 7] === b[i + 6]) { o = i + 6; break; } // 「Exif」後面接 II 或 MM
+  if (o < 0) return null;
+  const v = new DataView(b.buffer, b.byteOffset + o), le = b[o] === 73;
+  const u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+  const dir = p => {
+    const out = {};
+    for (let i = 0, n = u16(p); i < n; i++) {
+      const e = p + 2 + i * 12, type = u16(e + 2), c = u32(e + 4), size = c * ({ 2: 1, 3: 2, 4: 4, 5: 8 }[type] ?? 1), at = size > 4 ? u32(e + 8) : e + 8;
+      out[u16(e)] = type === 2 ? () => { let s = ''; for (let k = 0; k < c; k++) { const ch = v.getUint8(at + k); if (!ch) break; s += String.fromCharCode(ch); } return s; }
+        : type === 5 ? () => Array.from({ length: c }, (_, k) => u32(at + k * 8) / (u32(at + k * 8 + 4) || 1)) : () => type === 3 ? u16(at) : u32(at);
+    }
+    return out;
+  };
+  try {
+    const main = dir(u32(4)), ex = main[0x8769] ? dir(main[0x8769]()) : {}, g = main[0x8825] ? dir(main[0x8825]()) : {};
+    const d = (ex[0x9003] ?? ex[0x9004] ?? main[0x132])?.().match(/^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/);
+    if (!d) return null;
+    const local = `${d[1]}-${d[2]}-${d[3]}T${d[4]}`, utc = Date.parse(local + 'Z');
+    if (!utc) return null;
+    // 時區：相機有寫就用，否則用 GPS 的世界時間推，再不行用這台裝置的
+    let zone = ex[0x9011]?.().match(/^[+-]\d\d:\d\d$/)?.[0];
+    if (!zone) {
+      const day = g[29]?.().replaceAll(':', '-'), h = g[7]?.(), at = day && h ? Date.parse(day + 'T00:00:00Z') + (h[0] * 3600 + h[1] * 60 + h[2]) * 1000 : NaN;
+      let m = Math.round((utc - at) / 9e5) * 15;
+      if (!(Math.abs(m) <= 840)) m = -new Date(local).getTimezoneOffset();
+      zone = (m < 0 ? '-' : '+') + [Math.abs(m) / 60, Math.abs(m) % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':');
+    }
+    const deg = (k, ref, neg) => { const x = g[k]?.(); return x?.length === 3 ? (x[0] + x[1] / 60 + x[2] / 3600) * (g[ref]?.().toUpperCase() === neg ? -1 : 1) : NaN; };
+    const lat = deg(2, 1, 'S'), lng = deg(4, 3, 'W'), ok = Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng) && !(g[31]?.()[0] > 5000); // 誤差超過 5 公里的位置不能用
+    const speed = g[13]?.()[0] * ({ M: 1.609, N: 1.852 }[g[12]?.().toUpperCase()] ?? 1);
+    return { iso: local + zone, time: Date.parse(local + zone), ...(ok ? { lat, lng, ...(speed > 0 ? { speed } : {}) } : {}) };
+  } catch { return null; } // 檔頭被截斷或損壞
+}
+
+// 可能的住家：1 公里內算同一處，出現在越多個不同星期的越像，晚上到清晨拍的加重（白天可能是公司或學校）
+export function homes(shots) {
+  const at = [];
+  for (const p of shots) {
+    let c = at.find(c => km(c, p) < 1);
+    if (!c) at.push(c = { lat: p.lat, lng: p.lng, weeks: new Set(), nights: new Set() });
+    const w = Math.floor(p.time / 6048e5), h = +p.iso.slice(11, 13);
+    c.weeks.add(w); if (h >= 21 || h < 8) c.nights.add(w);
+  }
+  const score = c => c.weeks.size + 2 * c.nights.size + (Math.max(...c.weeks) - Math.min(...c.weeks)) / 2, out = []; // 整年都有出現的加分，久住國外一兩個月才不會被當成家
+  for (const c of at.sort((a, b) => score(b) - score(a))) if (!out.some(o => km(o, c) < 10)) out.push({ lat: c.lat, lng: c.lng });
+  return out;
+}
+
+const TWHSR = [[25.05, 121.52], [25.013, 121.215], [24.808, 121.04], [24.606, 120.825], [24.112, 120.616], [23.874, 120.575], [23.736, 120.417], [23.46, 120.323], [22.925, 120.286], [22.687, 120.308]].map(([lat, lng]) => ({ lat, lng }));
+const SPEED = { flying: 500, 'high speed rail': 150, 'in train': 80, 'in passenger vehicle': 60, 'in ferry': 35 };
+// 依距離、路上是不是海、最多花多久來猜；hours 是兩地照片的間隔，真正的車程只會更短
+// top 是路上照片記到的最高時速（iPhone 會寫，很多手機沒有）
+export function guess(a, b, hours, admin, top = 0) {
+  const d = km(a, b), v = d / Math.max(hours, .1), n = Math.min(200, Math.ceil(d / 5));
+  let sea = 0, run = 0;
+  if (d > 40) for (let i = 1; i < n; i++) { run = onLand({ lat: a.lat + (b.lat - a.lat) * i / n, lng: a.lng + (b.lng - a.lng) * i / n }, admin) ? 0 : run + d / n; sea = Math.max(sea, run); }
+  if (top > 180 && top < 380 && d < 600 && sea < 40) return 'high speed rail';
+  if (top > 380 || d > 600 || v > 250 || (sea > 40 && d > 200)) return 'flying';
+  if (sea > 40) return 'in ferry';
+  const tw = p => TWHSR.some(q => km(p, q) < 25), jp = p => p.lat > 31 && p.lat < 41.5 && p.lng > 129.5 && p.lng < 142;
+  if (tw(a) && tw(b) && (d > 150 || (d > 40 && v > 90))) return 'high speed rail';
+  if (jp(a) && jp(b) && d > 150) return 'high speed rail';
+  return d > 250 ? 'in train' : 'in passenger vehicle';
+}
+
+const BACK = 2, DAY = 864e5, AWAY = 4 * DAY;
+// 剛下飛機或高鐵時，手機常把上一個地方的位置寫進照片：兩張之間快得不可能，前一張就不可信
+const clean = l => l.filter((p, i) => { const q = l[i + 1], d = q ? km(p, q) : 0; return !(d > 30 && d / ((q.time - p.time) / 36e5 + .01) > 1000 && l.slice(i + 2, i + 4).every(x => km(q, x) < d / 2)); });
+// 路過：只停一下、又剛好在前後兩地的路上，是車上拍的，不算去過
+const passing = (a, x, b) => km(a, x) + km(x, b) < km(a, b) * 1.12 && km(a, x) > 5 && km(x, b) > 5 && b.first - a.last < DAY / 2;
+// 照片排成停留與移動。隔太久沒有照片、前後又都不在家，就當作中間回過家
+export function photoTimeline(shots, home, admin) {
+  const stops = [], sorted = [...shots].sort((a, b) => a.time - b.time), moving = sorted.filter(p => p.speed > 30), still = sorted.filter(p => !(p.speed > 30));
+  for (const p of clean(still.length ? still : sorted)) {
+    const c = stops.at(-1);
+    if (c && km(c, p) < 3) { c.last = p.time; c.zoneB = p.iso.slice(19); } else stops.push({ lat: p.lat, lng: p.lng, first: p.time, last: p.time, zone: p.iso.slice(19), zoneB: p.iso.slice(19) });
+  }
+  const short = x => x.last - x.first < 20 * 6e4;
+  for (let i = 1; i < stops.length - 1;) { // 路上可能連拍好幾處，找最遠的下一站，中間全在路上就一起拿掉
+    let j = i; while (j < stops.length - 1 && short(stops[j]) && j - i < 30) j++;
+    while (j > i && !stops.slice(i, j).every(x => passing(stops[i - 1], x, stops[j]))) j--;
+    if (j > i) stops.splice(i, j - i); else i++;
+  }
+  const atHome = p => km(p, home) < 10, zone = (stops.find(atHome) ?? stops[0]).zone, back = t => ({ ...home, first: t, last: t, zone, zoneB: zone, home: true });
+  const all = [];
+  for (const c of stops) {
+    const p = all.at(-1);
+    if (!p) { if (!atHome(c)) all.push(back(c.first - DAY / 2)); } else if (!atHome(p) && !atHome(c) && c.first - p.last > AWAY) all.push(back(p.last + DAY), back(c.first - DAY / 2));
+    all.push(c);
+  }
+  const z = all.at(-1);
+  if (!atHome(z) && Date.now() - z.last > DAY) all.push(back(z.last + DAY / 2));
+  const iso = (t, zone) => { const m = (zone[0] === '-' ? -1 : 1) * (+zone.slice(1, 3) * 60 + +zone.slice(4, 6)); return new Date(t + m * 6e4).toISOString().slice(0, 19) + zone; };
+  const out = [], pt = p => `geo:${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+  let from = all[0].first;
+  all.forEach((c, i) => {
+    const n = all[i + 1]; let leave = Math.max(c.last, from + (n ? 6e4 : DAY / 4)), arrive, type;
+    if (n) { // 待到不得不出發為止：下一站第一張照片的時間，減掉車程
+      const gap = Math.max(0, n.first - c.last), d = km(c, n);
+      type = guess(c, n, gap / 36e5, admin, Math.max(0, ...moving.filter(p => p.time > c.last && p.time < n.first).map(p => p.speed))); arrive = Math.max(leave, n.first - Math.min(6e5, gap / 10));
+      if (atHome(n)) arrive = Math.min(arrive, Math.max(leave, c.last + BACK * 36e5 + d / SPEED[type] * 36e5)); // 在家很少拍照，不要等到下一張才算回家
+      leave = Math.max(leave, arrive - d / SPEED[type] * 36e5);
+    }
+    out.push({ startTime: iso(from, c.zone), endTime: iso(leave, c.zoneB), visit: { hierarchyLevel: 0, topCandidate: { semanticType: atHome(c) ? 'Home' : '', placeLocation: pt(atHome(c) ? home : c) } } });
+    if (n) { out.push({ startTime: iso(leave, c.zoneB), endTime: iso(arrive, n.zone), activity: { start: pt(c), end: pt(n), distanceMeters: km(c, n) * 1000, topCandidate: { type } } }); from = arrive; }
+  });
+  return out;
+}

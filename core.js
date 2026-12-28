@@ -151,17 +151,22 @@ const inRing = (p, ring) => {
   }
   return hit;
 };
+const shape = f => { // 多邊形與外框，外框只算一次
+  const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+  if (!f.box) { const pts = polys.flatMap(q => q[0]); f.box = [0, 1].flatMap(k => [pts.reduce((m, q) => Math.min(m, q[k]), 999), pts.reduce((m, q) => Math.max(m, q[k]), -999)]); }
+  return polys;
+};
+export const onLand = (p, admin) => admin.features.some(f => {
+  if (!f.geometry) return false;
+  const polys = shape(f), [x0, x1, y0, y1] = f.box;
+  return p.lng >= x0 && p.lng <= x1 && p.lat >= y0 && p.lat <= y1 && polys.some(q => inRing(p, q[0]));
+});
 // 離線反查縣市；落在海上或邊界簡化誤差時，取最近的邊界點
 export function adminOf(p, admin) {
   let best = null, bd = 0.5;
   for (const f of admin.features) {
     if (!f.geometry) continue;
-    const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
-    if (!f.box) {
-      const pts = polys.flatMap(q => q[0]);
-      f.box = [0, 1].flatMap(k => [pts.reduce((m, q) => Math.min(m, q[k]), 999), pts.reduce((m, q) => Math.max(m, q[k]), -999)]);
-    }
-    const [x0, x1, y0, y1] = f.box;
+    const polys = shape(f), [x0, x1, y0, y1] = f.box;
     if (p.lng < x0 - .5 || p.lng > x1 + .5 || p.lat < y0 - .5 || p.lat > y1 + .5) continue;
     for (const q of polys) {
       if (inRing(p, q[0]) && !q.slice(1).some(h => inRing(p, h))) return f.properties;
@@ -188,6 +193,8 @@ function placeName(p, a, cities) {
   }
   return best ? (best.length > 2 ? best.replace(/市$/, '') : best) : short(a).replace(/(?<=..)[省府]$/, '');
 }
+
+export const nameAt = (p, admin) => placeName(p, adminOf(p, admin), admin.cities);
 
 const VEHICLE = { flying: 'plane', 'high speed rail': 'hsr', 'in train': 'train', 'in subway': 'train', 'in tram': 'train', 'in bus': 'bus', 'in ferry': 'boat', boating: 'boat', motorcycling: 'moto', cycling: 'bike', 'in taxi': 'taxi' };
 const sum = l => l.reduce((a, b) => a + b, 0);

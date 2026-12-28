@@ -1,4 +1,5 @@
-import { parseTimeline, segments, merge, repair, buildTrips } from './core.js';
+import { parseTimeline, segments, merge, repair, buildTrips, nameAt, adminOf } from './core.js';
+import { readShot, homes, photoTimeline } from './photo.js';
 import { findBeat, findChorus } from './beat.js';
 import { unzip } from './zip.js';
 import { Recap, loadAssets, vehicleSvg, sources, COLORS, MONTHS } from './render.js';
@@ -12,6 +13,7 @@ const ratio = (r, h) => `<i style="--r:${r};--h:${h}"></i>`, thumb = l => `<img 
 const SEG = {
   ratio: [['9:16', '9:16', ratio('9/16', 1)], ['4:5', '4:5', ratio('4/5', .9)], ['1:1', '1:1', ratio('1', .8)], ['16:9', '16:9', ratio('16/9', .6)]],
   sync: [['count', '固定拍數'], ['snap', '微調時間'], ['off', '不卡點']], beats: [['1', '1 拍'], ['2', '2 拍'], ['3', '3 拍'], ['4', '4 拍']],
+  pics: [['none', '不放'], ['best', '精選'], ['all', '每一站']],
   pr: [['0.6666667', '720p'], ['1', '1080p'], ['2', '4K']], fps: [['30', '30'], ['60', '60']],
   style: [['satellite', '衛星空照', thumb('s2cloudless-2024')], ['night', '夜間燈光', thumb('blackmarble')]],
   route: [['arc', '弧線'], ['track', '實際軌跡']], paint: [['multi', '彩色'], ['one', '單色']], icon: [['auto', '依實際情況'], ['plane', '一律飛機']],
@@ -23,7 +25,7 @@ for (const f of $$('[data-seg]')) {
   f.append(box);
 }
 const FMT = { awayKm: v => v + ' 公里', minStay: v => v < 60 ? v + ' 分鐘' : (v / 60).toFixed(1).replace('.0', '') + ' 小時', legSec: v => (+v).toFixed(2) + ' 秒', line: v => Math.round(v * 100) + '%', vol: v => v + '%', fadeIn: v => +v ? v + ' 秒' : '關', fadeOut: v => +v ? v + ' 秒' : '關' };
-const opt = { title: '', home: 'Home', style: 'satellite', route: 'arc', icon: 'auto', legSec: .8, intro: true, stats: true, ratio: '9:16', pr: '1', fps: '30', awayKm: 40, minStay: 60, repair: true, mergeKm: 45, from: '', to: '', only: '', line: 1, vol: 100, fadeIn: 0, fadeOut: 2.5, sync: 'count', beats: '2', onChorus: true, paint: 'multi', color: '#ff8a3d' };
+const opt = { title: '', home: 'Home', style: 'satellite', route: 'arc', icon: 'auto', legSec: .8, intro: true, stats: true, ratio: '9:16', pr: '1', fps: '30', awayKm: 40, minStay: 60, repair: true, mergeKm: 45, from: '', to: '', only: '', line: 1, vol: 100, fadeIn: 0, fadeOut: 2.5, pics: 'all', sync: 'count', beats: '2', onChorus: true, paint: 'multi', color: '#ff8a3d' };
 // 手動修改的內容：地點名稱、隱藏、交通工具、略過的移動
 let mine = { names: {}, hide: {}, vehicle: {}, off: {} };
 try { const s = JSON.parse(localStorage.recap ?? '{}'); Object.assign(opt, s.opt); Object.assign(mine, s.mine); } catch { /* 設定損毀就用預設值 */ }
@@ -35,7 +37,7 @@ $('#frame').append(recap.canvas);
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 let toastT;
-const toast = m => { const b = $('#toast'); b.textContent = m; b.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => b.hidden = true, 6000); };
+const toast = (m, act) => { const b = $('#toast'); b.replaceChildren(m, ...(act ? [el('button', { className: 'btn', textContent: act[0], onclick: guard(() => { b.hidden = true; return act[1](); }) })] : [])); b.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => b.hidden = true, 6000); };
 const guard = f => async (...a) => { try { await f(...a); } catch (e) { console.error(e); toast(e.message); } };
 
 // ---------- 匯入 ----------
@@ -49,28 +51,66 @@ async function open(files) {
     if (!got.length) throw new Error(`「${f.name}」裡沒有時間軸資料。請確認 Takeout 匯出時有勾選「時間軸」或「定位記錄」。`);
     texts.push(...got);
   }
-  const segs = merge(texts.map(({ name, text }) => {
-    let json;
-    try { json = JSON.parse(text); } catch { throw new Error(`「${name}」不是 JSON 檔。請選擇 Google 匯出的 Timeline.json。`); }
-    return segments(json);
-  }));
-  const parsed = parseTimeline(segs);
-  raw = parsed; fixed = repair(raw);
-  if (!admin) {
-    const [a, c] = await Promise.all(['admin1', 'cities'].map(async n => (await fetch(`data/${n}.json`)).json()));
-    admin = Object.assign(a, { cities: c });
-  }
+  const jsons = texts.map(({ name, text }) => { try { return JSON.parse(text); } catch { throw new Error(`「${name}」不是 JSON 檔。請選擇 Google 匯出的 Timeline.json。`); } });
+  if (jsons[0].photos) { photos = jsons[0].photos; home = jsons[0].home; picked = true; return fromPhotos(); } // 之前用照片排好、記在這台裝置的行程
+  const segs = merge(jsons.map(segments)), parsed = parseTimeline(segs);
+  await loadAdmin();
+  raw = parsed; fixed = repair(raw); byPhoto = false; lastData = segs;
+  await begin();
+}
+async function loadAdmin() {
+  if (admin) return;
+  const [a, c] = await Promise.all(['admin1', 'cities'].map(async n => (await fetch(`data/${n}.json`)).json()));
+  admin = Object.assign(a, { cities: c });
+}
+async function begin() {
   const days = raw.visits.map(v => v.day), years = [...new Set(days.map(d => d.slice(0, 4)))].sort();
   if (!days.some(d => d >= opt.from && d <= opt.to)) setYear(years.at(-1));
   $('#year').replaceChildren(el('option', { value: '', textContent: '自訂', hidden: true }), ...years.map(y => el('option', { value: y, textContent: y })), ...(years.length > 1 ? [el('option', { value: `${years[0]}–${years.at(-1)}`, textContent: '全部' })] : []));
-  lastData = segs;
+  document.body.classList.toggle('byphoto', byPhoto);
   if ($('#keep').checked) await remember();
   document.body.classList.remove('empty');
-  t = 0;
-  await rebuild();
-  t = opt.intro ? 3 : 0; show();
+  t = opt.intro ? 3 : 0;
+  await rebuild(); show();
 }
-let lastData;
+let lastData, byPhoto = false, home = null, picked = false;
+// ---------- 只用照片排行程：每張只讀檔頭，照片不會離開這台裝置 ----------
+const android = /Android/.test(navigator.userAgent), isPic = f => /^image\//.test(f.type) || /\.(jpe?g|hei[cf]|png|webp)$/i.test(f.name);
+const noPlace = () => android ? '這些照片沒有位置。Android 從相簿選會拿掉位置，請改從「檔案」或「瀏覽」裡選。' : phone ? '這些照片沒有位置。選照片時，先點下方的「選項」，打開「位置」。' : '這些照片沒有位置。請用相機拍的原始檔，通訊軟體傳過的照片會遺失位置。';
+async function addPhotos(files, plan) {
+  const list = files.filter(isPic), got = [], had = new Set(photos.map(p => p.key)); let i = 0, last = 0, noDate = 0;
+  if (!list.length) throw new Error('裡面沒有照片。');
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (i < list.length) {
+      const f = list[i++], key = `${f.name}|${f.size}|${f.lastModified}`;
+      if (performance.now() - last > 200) { last = performance.now(); toast(`正在讀取照片的時間和位置 ${i} / ${list.length}`); }
+      if (had.has(key)) continue; had.add(key);
+      const x = await readShot(f).catch(() => null);
+      x ? got.push({ ...x, key, file: f }) : noDate++;
+    }
+  }));
+  const placed = got.filter(p => p.lat != null).length, start = !raw || byPhoto || plan;
+  if (start && !placed && !photos.length) throw new Error(noPlace());
+  photos.push(...got);
+  if (start) {
+    if (!byPhoto) opt.pics = 'none'; // 預設只用位置，照片要使用者自己打開才放進影片
+    note = () => { $('#toast').hidden = true; $('#ckMsg').textContent = `用 ${photos.filter(p => p.lat != null && !p.day).length} 張照片的位置排好了。這些是推測的，不對的地方直接改。`; $('#ckBody').scrollTop = 0; if (!$('#check').open) $('#check').showModal(); };
+    await fromPhotos();
+  } else { $('#toast').hidden = true; await rebuild(); }
+  $('#photoMsg').textContent = [`讀了 ${got.length} 張。`, noDate && `${noDate} 張沒有拍攝日期，未加入。請用原始檔，通訊軟體傳過的照片會遺失日期。`, byPhoto && placed < got.length && `${got.length - placed} 張沒有位置，排行程時沒有用到。`].filter(Boolean).join('');
+}
+async function fromPhotos() {
+  await loadAdmin();
+  const at = photos.filter(p => p.lat != null && !p.drop); if (!at.length) { photos.forEach(p => delete p.drop); throw new Error('至少要留一個地方。'); }
+  const list = homes(at.filter(p => !p.day)).slice(0, 12);
+  if (!picked) home = list[0];
+  raw = parseTimeline(photoTimeline(at, home, admin)); fixed = { ...raw, fixes: [] }; byPhoto = true;
+  lastData = { photos: at.map(({ time, iso, lat, lng, speed, day }) => ({ time, iso, lat, lng, speed, day })), home };
+  if (!list.some(p => p.lat === home.lat && p.lng === home.lng)) list.unshift(home);
+  $('#homeAt').replaceChildren(...list.map(p => el('option', { textContent: nameAt(p, admin), selected: p.lat === home.lat && p.lng === home.lng })));
+  $('#homeAt').onchange = guard(e => { home = list[e.target.selectedIndex]; picked = true; mine.vehicle = {}; mine.off = {}; return fromPhotos(); });
+  await begin();
+}
 const remember = async () => (await saved()).put('file', new Response(JSON.stringify(lastData)));
 $('#keep').onchange = guard(async e => { e.target.checked ? await remember() : await (await saved()).delete('file'); });
 function setYear(y) {
@@ -100,14 +140,45 @@ async function rebuild() {
   opt.only = trip.only;
   for (const p of trip.all) { p.label = mine.names[p.key] || (p.home ? opt.home || p.name : p.name); p.hidden = !!mine.hide[p.key]; }
   for (const l of trip.legs) { l.auto = l.vehicle; l.vehicle = mine.vehicle[l.s] ?? l.vehicle; l.off = !!mine.off[l.s]; }
-  placePhotos();
+  if (byPhoto) { // 交通工具是猜的，統計跟著使用者改過的走
+    const by = {}; for (const l of trip.legs) by[VEH[l.vehicle]] = (by[VEH[l.vehicle]] ?? 0) + l.km;
+    trip.stats.modes = Object.entries(by).sort((a, b) => b[1] - a[1]); trip.stats.km = trip.legs.reduce((a, l) => a + l.km, 0);
+  }
+  await placePhotos();
   syncForm(); lists();
+  if (note) { note(); note = null; }
   await refresh();
 }
-// 照片依拍攝時間歸到停留點
-function placePhotos() {
-  for (const s of trip.stays) s.photos = photos.filter(p => p.time >= s.s && p.time <= s.e).map(p => p.img);
+let note = null; // 行程一排好就顯示，不等地圖下載
+// 照片依拍攝時間歸到停留點；只解開真的會出現的那幾張，一整年的照片也不會塞爆記憶體
+let noHeic = false;
+async function placePhotos() {
+  const usable = photos.filter(p => p.file && !p.skip && !p.bad), use = new Set();
+  let stays = trip.legs.map(l => l.stay); stays = [...new Set(stays)];
+  for (const s of trip.stays) { s.photos = []; s.pool = usable.filter(p => p.time >= s.s && p.time <= s.e); }
+  stays = stays.filter(s => s.pool.length && opt.pics !== 'none');
+  if (opt.pics === 'best') stays = stays.filter(s => !s.place.home).sort((a, b) => b.pool.length - a.pool.length).slice(0, 8);
+  const per = stays.length > 20 ? 1 : 3;
+  for (const s of stays) {
+    const n = s.pool.length, k = Math.min(per, n), first = Array.from({ length: k }, (_, i) => s.pool[Math.floor((i + .5) * n / k)]); // 平均挑，不要都是同一刻拍的
+    const got = [];
+    for (const p of [...first, ...s.pool.filter(p => !first.includes(p)).slice(0, 5)]) if (got.length < k && await decode(p)) got.push(p);
+    s.pics = got.sort((a, b) => a.time - b.time); s.photos = s.pics.map(p => p.img); got.forEach(p => use.add(p));
+  }
+  for (const p of photos) if (p.img && !use.has(p)) { p.img.close(); URL.revokeObjectURL(p.url); p.img = p.url = null; }
+  shown = [...use];
 }
+async function decode(p) {
+  if (p.img) return true;
+  const heic = /\.hei[cf]$/i.test(p.file.name);
+  if (heic && noHeic) return false;
+  try {
+    const b = await createImageBitmap(p.file), k = Math.min(1, 1600 / Math.max(b.width, b.height));
+    p.img = await createImageBitmap(b, { resizeWidth: Math.round(b.width * k), resizeHeight: Math.round(b.height * k), resizeQuality: 'high' }); b.close();
+    p.url = URL.createObjectURL(p.file); return true;
+  } catch { p.bad = true; if (heic) noHeic = true; return false; }
+}
+let shown = [];
 // 預覽只畫到螢幕實際顯示的像素數，看起來一樣清楚但省一半以上的 GPU
 const previewPr = (w, h) => {
   const b = $('#frame').getBoundingClientRect(), k = Math.min(b.width / w, b.height / h) * devicePixelRatio;
@@ -160,7 +231,7 @@ function syncForm() {
 }
 // 設定標題旁顯示目前的內容，不用展開就看得到
 function hints() {
-  const text = { pace: FMT.legSec(opt.legSec), photos: photos.length ? `${photos.length} 張` : '還沒加入', music: music?.name ?? '可自動卡點', look: opt.style === 'night' ? '夜間燈光' : '衛星空照', places: trip ? `${trip.places.length} 個` : '', data: fixed?.fixes.length && opt.repair ? '已自動修正' : '' };
+  const text = { pace: FMT.legSec(opt.legSec), photos: !photos.length ? '還沒加入' : byPhoto && opt.pics === 'none' ? '只用位置' : `${shown.length} 張`, music: music?.name ?? '可自動卡點', look: opt.style === 'night' ? '夜間燈光' : '衛星空照', places: trip ? `${trip.places.length} 個` : '', data: fixed?.fixes.length && opt.repair ? '已自動修正' : '' };
   for (const x of $$('[data-hint]')) x.textContent = text[x.dataset.hint];
   $('#undo').hidden = !Object.values(mine).some(o => Object.keys(o).length);
 }
@@ -173,7 +244,7 @@ for (const i of $$('[data-opt]')) i.addEventListener('input', () => {
   syncForm();
   if (['vol', 'fadeIn', 'fadeOut'].includes(k)) { save(); resound(); return; }
   clearTimeout(timer);
-  timer = setTimeout(guard(['from', 'to', 'awayKm', 'minStay', 'repair', 'home'].includes(k) ? rebuild : refresh), 250);
+  timer = setTimeout(guard(['from', 'to', 'awayKm', 'minStay', 'repair', 'home', 'pics'].includes(k) ? rebuild : refresh), 250);
 });
 function lists() {
   const fx = fixed.fixes.filter(f => f.day >= opt.from && f.day <= opt.to);
@@ -185,7 +256,7 @@ function lists() {
     p.cc ? el('img', { src: `vendor/flags/${p.cc}.svg`, alt: p.cc.toUpperCase() }) : el('span'),
     el('input', { type: 'text', value: p.label, maxLength: 20, ariaLabel: `${p.name}的顯示名稱`, onchange: guard(e => { const v = e.target.value.trim(); v && v !== p.name ? mine.names[p.key] = v : delete mine.names[p.key]; return rebuild(); }) }),
     el('small', { textContent: p.home ? '住家' : p.days + ' 天' }))));
-  onlyList();
+  onlyList(); if (byPhoto) stopList();
   const out = trip.legs.filter(l => !l.off && l.from.home && !l.to.home).length;
   $('#sum').textContent = `${out} 趟旅行，移動 ${Math.round(trip.stats.km).toLocaleString('en')} 公里`;
   let n = 0, month = '', ul;
@@ -195,9 +266,9 @@ function lists() {
     if (m !== month) $('#legs').append(el('h2', { textContent: month = m }), ul = el('ul'));
     const i = l.off ? -1 : n++, name = `${l.from.label} 到 ${l.to.label}`;
     const li = el('li', { className: l.off ? 'off' : '' },
-      el('button', { className: 'go', disabled: l.off, onclick: () => { pause(); t = (recap.segs[i].t0 + recap.segs[i].t1) / 2; show(); } }, name, el('small', { textContent: `${+l.day.slice(5, 7)}/${+l.day.slice(8)}，${Math.round(l.km)} 公里` })),
+      el('button', { className: 'go', disabled: l.off, onclick: () => { pause(); t = (recap.segs[i].t0 + recap.segs[i].t1) / 2; show(); } }, name, el('small', { textContent: `${+l.day.slice(5, 7)}/${+l.day.slice(8)}，${Math.round(l.km)} 公里${byPhoto && !mine.vehicle[l.s] ? `，推測${VEH[l.vehicle]}` : ''}` })),
       el('label', { className: 'veh', title: `${VEH[l.vehicle]}，點一下可更改` }, el('img', { src: vehicleSvg(l.vehicle), alt: '' }),
-        el('select', { ariaLabel: `${name}的交通工具`, onchange: guard(e => { e.target.value === l.auto ? delete mine.vehicle[l.s] : mine.vehicle[l.s] = e.target.value; return rebuild(); }) },
+        el('select', { ariaLabel: `${name}的交通工具`, onchange: guard(e => setVehicle(l, e.target.value)) },
           ...Object.entries(VEH).map(([k, v]) => el('option', { value: k, textContent: v, selected: k === l.vehicle })))),
       el('input', { type: 'checkbox', className: 'eye', checked: !l.off, title: l.off ? '放回影片' : '不放進影片', ariaLabel: `把${name}放進影片`, onchange: guard(() => { l.off ? delete mine.off[l.s] : mine.off[l.s] = 1; return rebuild(); }) }));
     li.style.setProperty('--c', i < 0 ? 'transparent' : COLORS[i % COLORS.length]);
@@ -206,6 +277,52 @@ function lists() {
   }
   curI = -2;
   photoUI(); hints();
+}
+// ---------- 檢查行程（照片版）：一站一列，改交通工具、刪掉或補上 ----------
+const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+function stopList() {
+  const at = $$('#stops :is(select, button)').indexOf(document.activeElement), many = opt.from.slice(0, 4) !== opt.to.slice(0, 4);
+  $('#stops').replaceChildren(...trip.legs.filter(l => !l.to.home).map(l => {
+    const next = trip.legs[trip.legs.indexOf(l) + 1], back = next?.to.home && l.from.home ? next : null; // 單純來回的，回程一起改
+    const a = (many ? l.day.slice(0, 4) + '/' : '') + md(l.day), b = md(l.stay.endDay);
+    return el('li', {}, el('div', {}, el('b', { textContent: l.to.label }), el('small', { textContent: b === md(l.day) ? a : `${a} 到 ${b}` })),
+      el('select', { ariaLabel: `怎麼去${l.to.label}`, onchange: guard(e => { for (const x of [l, back]) if (x) x.auto === e.target.value ? delete mine.vehicle[x.s] : mine.vehicle[x.s] = e.target.value; return rebuild(); }) }, ...Object.entries(VEH).map(([k, v]) => el('option', { value: k, textContent: v, selected: k === l.vehicle }))),
+      el('button', { className: 'del', ariaLabel: `刪掉${l.to.label}`, title: '刪掉', textContent: '×', onclick: guard(() => { for (const p of photos) if (p.lat != null && p.time >= l.stay.s && p.time <= l.stay.e) p.drop = true; return fromPhotos(); }) }));
+  }));
+  if (!$('#stops').children.length) $('#stops').append(el('li', { className: 'hint', textContent: '沒有離家夠遠的地方。加更多照片，或在下面自己補上。' }));
+  $('#undrop').hidden = !photos.some(p => p.drop);
+  if (at >= 0) $$('#stops :is(select, button)')[at]?.focus();
+}
+$('#undrop').onclick = guard(() => { photos.forEach(p => delete p.drop); return fromPhotos(); });
+for (const b of $$('.checkTrips')) b.onclick = () => $('#check').showModal();
+// 台灣縣市的市區；國外用城市清單
+const TW = { 台北: [25.05, 121.53], 新北: [25.012, 121.465], 基隆: [25.13, 121.74], 桃園: [24.99, 121.31], 新竹: [24.804, 120.97], 苗栗: [24.56, 120.82], 台中: [24.145, 120.675], 彰化: [24.08, 120.54], 南投: [23.91, 120.685], 雲林: [23.71, 120.54], 嘉義: [23.48, 120.45], 台南: [22.995, 120.21], 高雄: [22.63, 120.3], 屏東: [22.67, 120.49], 宜蘭: [24.755, 121.755], 花蓮: [23.975, 121.605], 台東: [22.755, 121.145], 澎湖: [23.567, 119.565], 金門: [24.435, 118.32], 馬祖: [26.16, 119.95] };
+let stopAt = null;
+$('#stopName').oninput = () => {
+  stopAt = null; $('#stopName').setCustomValidity('');
+  const q = $('#stopName').value.trim().replaceAll('臺', '台'), hit = q ? [...Object.entries(TW).map(([n, p]) => [...p, n, 1e9]), ...admin.cities].filter(c => c[2].startsWith(q) || (c[3] === 1e9 && q.startsWith(c[2]))).sort((a, b) => b[3] - a[3]).slice(0, 5) : [];
+  $('#stopHits').replaceChildren(...hit.map(([lat, lng, n]) => {
+    const cc = adminOf({ lat, lng }, admin)?.c, text = `${n}${cc && /^[A-Z]{2}$/.test(cc) ? `，${region.of(cc)}` : ''}`;
+    return el('button', { type: 'button', textContent: text, onclick: () => { stopAt = { lat, lng }; $('#stopName').value = n; $('#stopHits').replaceChildren(); $('#stopFrom').focus(); } });
+  }));
+};
+$('#stopFrom').onchange = () => { $('#stopTo').min = $('#stopFrom').value; if (!$('#stopTo').value || $('#stopTo').value < $('#stopFrom').value) $('#stopTo').value = $('#stopFrom').value; };
+$('#addStop').onsubmit = guard(async e => {
+  e.preventDefault();
+  if (!stopAt) { const b = $('#stopHits button'); if (b) b.click(); else { $('#stopName').setCustomValidity('找不到這個地點，換附近的大城市試試'); $('#stopName').reportValidity(); return; } }
+  const a = $('#stopFrom').value, b = $('#stopTo').value, put = (d, h) => { const t = new Date(`${d}T${h}`), z = -t.getTimezoneOffset(), iso = `${d}T${h}${z < 0 ? '-' : '+'}${String(Math.floor(Math.abs(z) / 60)).padStart(2, '0')}:${String(Math.abs(z) % 60).padStart(2, '0')}`; photos.push({ ...stopAt, iso, time: +t, day: 1 }); };
+  put(a, '12:00:00'); put(b, '15:00:00');
+  if (a < opt.from || b > opt.to) { opt.from = opt.from < a ? opt.from : a.slice(0, 4) + '-01-01'; opt.to = opt.to > b ? opt.to : b.slice(0, 4) + '-12-31'; }
+  e.target.reset(); stopAt = null;
+  await fromPhotos();
+});
+// 改了一段，同一條路線的其他段可以一起改
+async function setVehicle(l, v) {
+  const put = x => { v === x.auto ? delete mine.vehicle[x.s] : mine.vehicle[x.s] = v; }, pair = x => [x.from.key, x.to.key].sort().join('|');
+  const more = trip.legs.filter(x => x !== l && x.vehicle !== v && pair(x) === pair(l));
+  put(l);
+  if (more.length) toast(`已改成${VEH[v]}。${l.from.label}和${l.to.label}之間還有 ${more.length} 段。`, ['一起改', () => { more.forEach(put); return rebuild(); }]);
+  await rebuild();
 }
 // 「只看」選單：國家、地點、單趟旅行
 const region = new Intl.DisplayNames('zh-Hant', { type: 'region' });
@@ -222,26 +339,16 @@ function onlyList() {
 }
 
 // ---------- 照片與配樂 ----------
-$('#photos').onchange = guard(async e => {
-  let noDate = 0, bad = 0;
-  for (const f of e.target.files) {
-    // EXIF 的日期是固定格式的純文字，直接在檔頭找
-    const head = new TextDecoder('latin1').decode(await f.slice(0, 262144).arrayBuffer());
-    const all = [...head.matchAll(/(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/g)].map(m => Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}`)).filter(Boolean);
-    if (!all.length) { noDate++; continue; }
-    try {
-      const b = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(b.width, b.height));
-      photos.push({ time: Math.min(...all), url: URL.createObjectURL(f), img: await createImageBitmap(b, { resizeWidth: Math.round(b.width * k), resizeHeight: Math.round(b.height * k), resizeQuality: 'high' }) });
-      b.close();
-    } catch { bad++; }
-  }
-  e.target.value = '';
-  await rebuild();
-  const out = photos.filter(p => !trip.stays.some(s => p.time >= s.s && p.time <= s.e)).length;
-  $('#photoMsg').textContent = [`已加入 ${photos.length} 張。`, noDate && `${noDate} 張沒有拍攝日期，未加入。請用原始檔，通訊軟體傳過的照片會遺失日期。`, bad && `${bad} 張無法開啟，HEIC 請先轉成 JPG。`, out && `${out} 張的拍攝時間不在任何停留點，不會出現。`].filter(Boolean).join('');
-});
+for (const f of $$('.pics')) {
+  if (android) f.removeAttribute('accept'); // Android 的相簿選擇器會拿掉位置，不限類型才會開檔案總管
+  f.onchange = guard(async e => { const x = [...e.target.files]; e.target.value = ''; $('#byPhoto').close(); if (x.length) await addPhotos(x, !!f.closest('dialog')); });
+}
+for (const b of $$('.byPhoto')) b.onclick = () => $('#byPhoto').showModal();
+if (phone) $('#onePics').classList.add('main');
+for (const x of $$('#byPhoto [data-for]')) x.hidden = x.dataset.for !== (android ? 'android' : phone ? 'iphone' : 'desk');
 function photoUI() {
-  $('#photoList').replaceChildren(...photos.map(p => el('li', {}, el('button', { title: '移除這張', ariaLabel: '移除照片', onclick: guard(() => { photos = photos.filter(q => q !== p); URL.revokeObjectURL(p.url); return rebuild(); }) }, el('img', { src: p.url, alt: '' })))));
+  $('#photoList').replaceChildren(...shown.map(p => el('li', {}, el('button', { title: '換掉這張', ariaLabel: '不要用這張照片', onclick: guard(() => { p.skip = true; return rebuild(); }) }, el('img', { src: p.url, alt: '' })))));
+  $('#heic').hidden = !noHeic; $('#picSeg').hidden = $('#picWhy').hidden = !photos.some(p => p.file);
 }
 $('#music').onchange = guard(async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -470,7 +577,7 @@ let over = 0;
 addEventListener('dragenter', e => { if (!busy && e.dataTransfer.types.includes('Files')) { over++; $('#drop').hidden = false; } });
 addEventListener('dragleave', () => { over = Math.max(0, over - 1); if (!over) $('#drop').hidden = true; });
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', guard(async e => { e.preventDefault(); over = 0; $('#drop').hidden = true; if (!busy) await open([...e.dataTransfer.files]); }));
+addEventListener('drop', guard(async e => { e.preventDefault(); over = 0; $('#drop').hidden = true; const x = [...e.dataTransfer.files]; if (!busy) await (x.some(isPic) ? addPhotos(x) : open(x)); }));
 guard(async () => {
   tab('trips', true);
   const old = await globalThis.caches?.open('timeline').then(c => c.match('file')).catch(() => null);

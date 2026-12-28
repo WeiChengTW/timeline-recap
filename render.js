@@ -106,7 +106,7 @@ export async function loadAssets(places, text) {
   for (const k in body) vehicles[k] ??= await loadImg(vehicleSvg(k));
   for (const { cc } of places) if (/^[a-z]{2}$/.test(cc ?? '')) flags[cc] ??= await loadImg(`vendor/flags/${cc}.svg`).catch(() => null);
   await document.fonts.load(`900 80px ${SERIF}`, text + MONTHS.join('') + '0123456789,.+公里繞地球圈個縣市國家趟旅行全年回顧');
-  const small = places.map(p => p.label).join('') + '0123456789,.+km繞了地球圈趟旅行個縣市國家飛機高鐵捷運火車公車步行單車機車船汽車其他Sentinel';
+  const small = places.map(p => p.label).join('') + '0123456789,.+km繞了地球圈趟旅行個縣市國家飛機高鐵捷運火車公車步行單車機車船汽車計程郵輪露營貨其他Sentinel';
   await Promise.all([400, 500, 600, 700].map(w => document.fonts.load(`${w} 40px ${SANS}`, small)));
 }
 
