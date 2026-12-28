@@ -78,12 +78,12 @@ let lastData, byPhoto = false, home = null, picked = false;
 const android = /Android/.test(navigator.userAgent), isPic = f => /^image\//.test(f.type) || /\.(jpe?g|hei[cf]|png|webp)$/i.test(f.name);
 const noPlace = () => android ? '這些照片沒有位置。Android 從相簿選會拿掉位置，請改從「檔案」或「瀏覽」裡選。' : phone ? '這些照片沒有位置。選照片時，先點下方的「選項」，打開「位置」。' : '這些照片沒有位置。請用相機拍的原始檔，通訊軟體傳過的照片會遺失位置。';
 async function addPhotos(files, plan) {
-  const list = files.filter(isPic), got = [], had = new Set(photos.map(p => p.key)); let i = 0, last = 0, noDate = 0;
+  const T0 = performance.now(), list = files.filter(isPic), got = [], had = new Set(photos.map(p => p.key)); let i = 0, last = 0, noDate = 0;
   if (!list.length) throw new Error('裡面沒有照片。');
   await Promise.all(Array.from({ length: 8 }, async () => {
     while (i < list.length) {
       const f = list[i++], key = `${f.name}|${f.size}|${f.lastModified}`;
-      if (performance.now() - last > 200) { last = performance.now(); toast(`正在讀取照片的時間和位置 ${i} / ${list.length}`); }
+      if (performance.now() - last > 200) { last = performance.now(); const left = Math.ceil((last - T0) / i * (list.length - i) / 1000); toast(`正在讀取照片的時間和位置 ${i} / ${list.length}` + (last - T0 > 1000 ? `，大約再 ${left} 秒` : '')); }
       if (had.has(key)) continue; had.add(key);
       const x = await readShot(f).catch(() => null);
       x ? got.push({ ...x, key, file: f }) : noDate++;
@@ -341,9 +341,15 @@ function onlyList() {
 }
 
 // ---------- 照片與配樂 ----------
+let waitFrom = 0;
+const waited = () => { const s = Math.round((Date.now() - waitFrom) / 1000); $('#waited').textContent = s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`; };
+setInterval(() => { if ($('#wait').open) waited(); }, 1000);
+$('#waitStop').onclick = () => location.reload(); // 網頁沒辦法叫 iPhone 停止複製，重新載入才會放掉
 for (const f of $$('.pics')) {
   if (android) f.removeAttribute('accept'); // Android 的相簿選擇器會拿掉位置，不限類型才會開檔案總管
-  f.onchange = guard(async e => { const x = [...e.target.files]; e.target.value = ''; $('#byPhoto').close(); if (x.length) await addPhotos(x, !!f.closest('dialog')); });
+  // iPhone 把照片全部複製完才會通知網頁，這段時間至少要讓人知道在等什麼
+  if (phone && !android) { f.onclick = () => { waitFrom = Date.now(); waited(); $('#wait').showModal(); }; f.oncancel = () => $('#wait').close(); }
+  f.onchange = guard(async e => { const x = [...e.target.files]; e.target.value = ''; $('#wait').close(); $('#byPhoto').close(); if (x.length) await addPhotos(x, !!f.closest('dialog')); });
 }
 for (const b of $$('.byPhoto')) b.onclick = () => $('#byPhoto').showModal();
 if (android) $('#onePics').classList.add('main');

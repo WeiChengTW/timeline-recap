@@ -144,7 +144,7 @@
   </section>
   <ul data-for="android"><li>請從「檔案」或「瀏覽」選，不要從相簿選，相簿會拿掉位置。</li><li>相機照片通常在 DCIM 的 Camera 資料夾，可以長按後多選。</li></ul>
   <ul data-for="desk"><li>直接選整個資料夾最快，幾千張也可以。每張只讀開頭一小段。</li><li>請用相機原始檔，通訊軟體傳過的照片沒有位置。</li><li>照片在 iPhone 裡的話，用手機的 Safari 開這個網站，可以自動讀取一整年。</li></ul>
-  <details data-for="iphone"><summary>不裝捷徑，自己選照片</summary><p>選照片時先點下方的「選項」，打開「位置」，不然讀不到地點。每個地點挑一兩張、住家附近也挑幾張就夠。</p><label class="btn"><input type="file" class="pics" accept="image/*" multiple>選擇照片</label></details>
+  <details data-for="iphone"><summary>不裝捷徑，自己選照片</summary><p><b>一次選 50 張以內。</b>每個地點挑一兩張、住家附近挑幾張就夠，可以分幾次加。</p><p>iPhone 會先把選到的照片一張一張複製，全部好了才交給網站，選幾百張會等非常久。</p><p>選照片時先點下方的「選項」，打開「位置」，不然讀不到地點。</p><label class="btn"><input type="file" class="pics" accept="image/*" multiple>選擇照片</label></details>
   <div class="acts"><label class="btn main" data-for="desk"><input type="file" class="pics" webkitdirectory multiple>選擇資料夾</label><label class="btn" id="onePics" data-for="android desk"><input type="file" class="pics" accept="image/*" multiple>選擇照片</label><form method="dialog"><button class="btn">取消</button></form></div>
 </dialog>
 <dialog id="pasteBox" aria-labelledby="psT">
@@ -153,6 +153,12 @@
   <textarea id="pasteText" rows="3" aria-label="貼上捷徑的結果" placeholder="長按這裡貼上" hidden></textarea>
   <p id="pasteMsg" role="alert"></p>
   <div class="acts"><button class="btn main" id="paste">貼上</button><form method="dialog"><button class="btn">取消</button></form></div>
+</dialog>
+<dialog id="wait" aria-labelledby="wtT">
+  <h2 id="wtT">iPhone 正在準備照片</h2>
+  <p>已經等了 <b id="waited">0 秒</b>。iPhone 要全部複製完才會交給網站，所以看不到進度，也估不出還要多久。</p>
+  <p>等太久的話，按「重新來過」，改選 50 張以內。</p>
+  <div class="acts"><button class="btn" id="waitStop">重新來過</button></div>
 </dialog>
 <dialog id="check" aria-labelledby="ckT">
   <header><h2 id="ckT">行程對嗎？</h2><p id="ckMsg">這些是從照片推測的，不對的地方直接改。</p></header>
