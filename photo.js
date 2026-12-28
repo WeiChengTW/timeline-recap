@@ -20,7 +20,7 @@ export function readList(text, from = '', to = '9') {
     const iso = new Date(time + z * 6e4).toISOString().slice(0, 19) + zoneOf(z);
     if (iso.slice(0, 10) >= from && iso.slice(0, 10) <= to) out.push({ iso, time, lat, lng });
   }
-  return out;
+  return out.sort((a, b) => a.time - b.time);
 }
 export function exif(b) {
   let o = -1;
