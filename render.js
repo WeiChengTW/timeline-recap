@@ -5,39 +5,71 @@ import { km } from './core.js';
 export const COLORS = ['#ff8a3d', '#2fd67b', '#a977ff', '#ff6b7d', '#38c6f4', '#c8ee4f', '#ffc933', '#6f8dff', '#ff7fd1', '#35dcc0'];
 const SERIF = '"Noto Serif TC"', SANS = '"Chiron GoRound TC Variable","Microsoft JhengHei UI","PingFang TC",sans-serif';
 export const MONTHS = '一二三四五六七八九十'.split('').concat('十一', '十二').map(m => m + '月');
-// 直接向 EOX 要 1024px 大圖磚（一張抵 16 張），抓過的存在瀏覽器的 Cache Storage
-const store = globalThis.caches?.open('tiles').catch(() => null);
-export function tileUrl(l, z, y, x) {
-  const R = 20037508.342789244, s = 2 * R / 2 ** z, w = x * s - R, n = R - y * s;
-  return `https://tiles.maps.eox.at/wms?service=WMS&version=1.1.1&request=GetMap&srs=EPSG:3857&format=image/jpeg&styles=&width=1024&height=1024&layers=${l}_3857&bbox=${w},${n - s},${w + s},${n}`;
+// 地圖圖磚一律 1024px，依序找：網站內建 → 瀏覽器快取 → 網路。
+// 遠景（bluemarble）與夜景用 NASA，失敗改 EOX；近景（s2cloudless）用 EOX，失敗改把 NASA 的圖放大
+const store = globalThis.caches?.open('tiles2').catch(() => null);
+globalThis.caches?.delete('tiles'); // 舊版快取
+const TAIWAN = [[3, 2, 4, 6, 7], [4, 5, 8, 12, 14], [5, 11, 15, 25, 28], [6, 25, 29, 51, 55], [7, 53, 57, 104, 108], [8, 108, 113, 211, 216], [9, 217, 224, 424, 430]]; // 內建的台灣與周邊近景：[層級, y 起, y 迄, x 起, x 迄]
+export const sources = { blurry: 0 }; // 有幾張近景用了模糊的備援圖，給介面顯示提示
+const misses = {}; // 同一來源連續失敗 8 次就不再等它，直到重新整理
+async function get(from, url) {
+  for (let i = 0; ; i++) {
+    if (misses[from] >= 8) throw new Error(`${from} 暫時連不上`);
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!r.ok || !r.headers.get('content-type')?.startsWith('image/')) throw new Error(`地圖載入失敗（${r.status}）`);
+      const b = await r.blob(); misses[from] = 0; return b;
+    } catch (e) { misses[from] = (misses[from] ?? 0) + 1; if (i >= 2) throw e; }
+    await new Promise(r => setTimeout(r, 600 * 2 ** i));
+  }
 }
+function eox(l, z, y, x) {
+  const R = 20037508.342789244, s = 2 * R / 2 ** z, w = x * s - R, n = R - y * s;
+  return get('EOX', `https://tiles.maps.eox.at/wms?service=WMS&version=1.1.1&request=GetMap&srs=EPSG:3857&format=image/jpeg&styles=&width=1024&height=1024&layers=${l}_3857&bbox=${w},${n - s},${w + s},${n}`);
+}
+// NASA 是 256px 小圖磚，最多到第 8 層；拼 4×4 張剛好等於一張 1024px
+const GIBS = { bluemarble: 'BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{t}.jpg', blackmarble: 'VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{t}.png' };
+async function nasa(l, z, y, x, near) {
+  const Z = Math.min(z + 2, 8), n = 2 ** (Z - z), size = 1024 / Math.max(n, 1); // n < 1 時整張都落在同一塊小圖磚裡
+  const c = Object.assign(document.createElement('canvas'), { width: 1024, height: 1024 }), g = c.getContext('2d');
+  const one = async (ty, tx, dx, dy, crop) => {
+    const b = await createImageBitmap(await get('NASA', `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${GIBS[l].replace('{t}', `${Z}/${ty}/${tx}`)}`));
+    crop ? g.drawImage(b, crop[0], crop[1], crop[2], crop[2], 0, 0, 1024, 1024) : g.drawImage(b, dx, dy, size, size);
+  };
+  if (n >= 1) await Promise.all(Array.from({ length: n * n }, (_, i) => { const a = i % n, d = Math.floor(i / n); return one(y * n + d, x * n + a, a * size, d * size); }));
+  else await one(Math.floor(y * n), Math.floor(x * n), 0, 0, [(x * n % 1) * 256, (y * n % 1) * 256, 256 * n]);
+  if (near) { // 調成 Sentinel-2 的色調，和內建的台灣圖接在一起才不會有明顯接縫；數字由重疊的圖磚量出來
+    const im = g.getImageData(0, 0, 1024, 1024), d = im.data, sea = [16.5, 27, 44.7], land = [0, 6, 9], gain = [1, 1, 1.3];
+    for (let i = 0; i < d.length; i += 4) {
+      const k = Math.min(1, Math.max(0, (d[i + 2] - Math.max(d[i], d[i + 1]) + 2) / 10)); // 1 是海，0 是陸地
+      for (let j = 0; j < 3; j++) d[i + j] = k * (sea[j] + .15 * d[i + j]) + (1 - k) * (land[j] + gain[j] * d[i + j]);
+    }
+    g.putImageData(im, 0, 0);
+  }
+  return new Promise(r => c.toBlob(r, 'image/jpeg', .92));
+}
+const local = new Set(TAIWAN.flatMap(([z, y0, y1, x0, x1]) => { const o = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) o.push(`${z}-${y}-${x}`); return o; }));
 const flying = new Map(); // 地圖和預先下載常同時要同一張，只抓一次
 function tile(l, z, y, x) {
-  const url = l === 'bluemarble' && z < 3 ? `data/globe/${z}-${y}-${x}.jpg` : tileUrl(l, z, y, x); // 遠景地球內建在網站裡，開場不用等
-  if (!flying.has(url)) flying.set(url, load(url).finally(() => flying.delete(url)));
-  return flying.get(url).then(b => b.slice(0)); // 地圖會把資料轉移走，各拿一份
+  const k = `${l}/${z}/${y}/${x}`;
+  if (!flying.has(k)) flying.set(k, load(k, l, z, y, x).finally(() => flying.delete(k)));
+  return flying.get(k).then(b => b.arrayBuffer());
 }
-async function load(url) {
-  if (!url.startsWith('http')) return (await fetch(url)).arrayBuffer();
-  const c = await store, hit = await c?.match(url).catch(() => null);
-  if (hit) return hit.arrayBuffer();
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
-      if (!r.ok || !r.headers.get('content-type')?.startsWith('image/')) throw new Error(`地圖載入失敗（${r.status}）`);
-      const b = await r.arrayBuffer();
-      c?.put(url, new Response(b.slice(0), { headers: { 'content-type': 'image/jpeg' } })).catch(() => {}); // 空間滿了就不存
-      return b;
-    } catch (e) {
-      if (i === 3) throw e;
-      await new Promise(r => setTimeout(r, 500 * 2 ** i));
-    }
-  }
+async function load(k, l, z, y, x) {
+  const t = `${z}-${y}-${x}`, own = l === 'bluemarble' && z < 3 ? 'globe' : l === 's2cloudless-2024' && local.has(t) ? 'taiwan' : null;
+  if (own) return get('site', `data/${own}/${t}.jpg`);
+  const c = await store, key = `https://tiles.invalid/${k}`, hit = await c?.match(key).catch(() => null);
+  if (hit) return hit.blob();
+  const near = l === 's2cloudless-2024', first = near ? eox : nasa;
+  let b, spare = false;
+  try { b = await first(l, z, y, x); } catch { spare = true; if (near) sources.blurry++; b = near ? await nasa('bluemarble', z, y, x, true) : await eox(l, z, y, x); }
+  if (!(near && spare)) c?.put(key, new Response(b, { headers: { 'content-type': 'image/jpeg' } })).catch(() => {}); // 備援的模糊近景不存，下次再試清楚的
+  return b;
 }
 maplibregl.addProtocol('eox', async ({ url }) => { const [l, z, y, x] = url.slice(6).split('/'); return { data: await tile(l, +z, +y, +x) }; });
 export const STYLES = {
-  satellite: { layer: 's2cloudless-2024', max: 12, credit: 'Sentinel-2 cloudless 2024 by EOX (s2maps.eu), contains modified Copernicus Sentinel data' },
-  night: { layer: 'blackmarble', max: 6, credit: 'NASA Black Marble, tiles by EOX' },
+  satellite: { layer: 's2cloudless-2024', max: 12, credit: 'Sentinel-2 cloudless 2024 by EOX (s2maps.eu), contains modified Copernicus Sentinel data. Blue Marble: NASA' },
+  night: { layer: 'blackmarble', max: 6, credit: 'Black Marble: NASA' },
 };
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -222,7 +254,7 @@ export class Recap {
       }
     }
     const list = [...urls]; let done = 0, i = 0, go = true;
-    await Promise.all(Array.from({ length: 16 }, async () => {
+    await Promise.all(Array.from({ length: 6 }, async () => { // EOX 會擋掉瞬間大量的請求
       while (go && i < list.length) {
         const [l, z, y, x] = list[i++].split(',');
         await tile(l, +z, +y, +x).catch(() => null);

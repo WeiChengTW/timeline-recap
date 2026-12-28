@@ -1,14 +1,14 @@
 import { parseTimeline, segments, merge, repair, buildTrips } from './core.js';
 import { findBeat } from './beat.js';
 import { unzip } from './zip.js';
-import { Recap, loadAssets, vehicleSvg, tileUrl, COLORS, MONTHS } from './render.js';
+import { Recap, loadAssets, vehicleSvg, sources, COLORS, MONTHS } from './render.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const phone = matchMedia('(pointer: coarse)').matches;
 const RATIO = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080] };
 const VEH = { hsr: '高鐵', train: '火車', car: '汽車', taxi: '計程車', bus: '公車', moto: '機車', bike: '單車', walk: '步行', plane: '飛機', boat: '船', cruise: '郵輪', camper: '露營車', truck: '貨車' };
 // 分段選項：[值, 文字, 圖示]
-const ratio = (r, h) => `<i style="--r:${r};--h:${h}"></i>`, thumb = l => `<img src="${tileUrl(l, 4, 6, 13)}" alt="">`;
+const ratio = (r, h) => `<i style="--r:${r};--h:${h}"></i>`, thumb = l => `<img src="data/${l}.jpg" alt="">`;
 const SEG = {
   ratio: [['9:16', '9:16', ratio('9/16', 1)], ['4:5', '4:5', ratio('4/5', .9)], ['1:1', '1:1', ratio('1', .8)], ['16:9', '16:9', ratio('16/9', .6)]],
   pr: [['0.6666667', '720p'], ['1', '1080p'], ['2', '4K']], fps: [['30', '30'], ['60', '60']],
@@ -123,7 +123,7 @@ async function refresh() {
   const me = ++prepId, box = $('#prep');
   box.hidden = false; box.textContent = '正在下載地圖';
   await recap.prefetch(k => { if (me !== prepId) return false; box.textContent = `正在下載地圖 ${Math.floor(k * 100)}%，可以先編輯`; });
-  if (me === prepId) box.hidden = true;
+  if (me === prepId) { box.hidden = !sources.blurry; if (sources.blurry) box.textContent = '近景改用 NASA 備援地圖，會比較模糊'; }
 }
 let prepId = 0;
 const arrange = () => recap.setTrip({ ...trip, legs: trip.legs.filter(l => !l.off) }, { ...opt, legSec: +opt.legSec, beat: beat() });
@@ -387,7 +387,8 @@ async function exporting(job) {
     await recap.prefetch(k => { status(k, `正在下載地圖 ${Math.floor(k * 100)}%`); return !stop; });
     if (stop) return;
     await job();
-    if (recap.failed) toast(`有 ${recap.failed} 次地圖載入失敗，部分畫面可能較模糊。網路穩定時再匯出一次。`);
+    if (sources.blurry) toast('近景衛星圖的來源暫時連不上，有些地方改用 NASA 的圖，近看會比較模糊。晚點重新整理網頁再匯出，就會變清楚。');
+    else if (recap.failed) toast(`有 ${recap.failed} 次地圖載入失敗，部分畫面可能較模糊。網路穩定時再匯出一次。`);
   } finally {
     awake?.release();
     busy = false; document.body.classList.remove('busy'); $('#progress').hidden = true; $('#outOpts').hidden = false;

@@ -25,10 +25,11 @@
 
 ## 隱私
 
-Timeline.json、照片和音樂只在瀏覽器裡讀取。勾選「記在這台裝置」才會存進瀏覽器，取消勾選就刪除。只有地圖圖片會向 EOX 下載，對方看得到請求的地圖範圍。
+Timeline.json、照片和音樂只在瀏覽器裡讀取。勾選「記在這台裝置」才會存進瀏覽器，取消勾選就刪除。只有地圖圖片會向 NASA 和 EOX 下載，對方看得到請求的地圖範圍。台灣與周邊的圖內建在網站裡。
 
 ## 授權
 
 - 衛星圖：Sentinel-2 cloudless 2024 by EOX，CC BY-NC-SA 4.0（非商業使用，影片底部的標示請保留）
-- 夜間燈光、遠景地球：NASA；縣市界線：Natural Earth（公有領域）
+- `data/taiwan/` 是同一份 Sentinel-2 cloudless 2024 的原始圖磚（未修改），一樣以 CC BY-NC-SA 4.0 授權轉載：https://creativecommons.org/licenses/by-nc-sa/4.0/ ，出處 https://cloudless.eox.at
+- 夜間燈光、遠景地球：NASA GIBS（https://earthdata.nasa.gov/gibs ）；縣市界線：Natural Earth（公有領域）
 - MapLibre GL JS、Mediabunny（含以 FFmpeg 編譯的 AAC 編碼器）、flag-icons、思源宋體、昭源環方：授權文件在 `vendor/`
