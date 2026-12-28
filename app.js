@@ -592,7 +592,7 @@ $('#runShort').onclick = guard(() => {
   const a = $('#whenFrom').value, b = $('#whenTo').value; $('#whenTo').setCustomValidity(!a || !b || a > b ? '結束日要在開始日之後' : ''); if (!$('#whenTo').reportValidity()) return;
   localStorage.recapRange = JSON.stringify([a, b]);
   const next = new Date(b + 'T12:00:00Z'); next.setUTCDate(next.getUTCDate() + 1); // 捷徑比到當天零點，多給一天，回來再剪掉
-  location.href = `shortcuts://run-shortcut?name=TimelineRecap&input=text&text=${encodeURIComponent(a + '\n' + next.toISOString().slice(0, 10))}`;
+  location.href = `shortcuts://run-shortcut?name=TravelRecap&input=text&text=${encodeURIComponent(a + '\n' + next.toISOString().slice(0, 10) + '\n^.{13}')}`; // 每小時查一張有位置的就夠，再少會漏掉地方
 });
 async function takeList(text) {
   let range = []; try { range = JSON.parse(localStorage.recapRange ?? '[]'); } catch { /* 沒記到就全部都用 */ }
