@@ -6,12 +6,15 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 25Q16 0 29 25' fill='none' stroke='%23ff8a3d' stroke-width='5' stroke-linecap='round'/></svg>">
 <link rel="stylesheet" href="vendor/fonts/900.css">
 <link rel="stylesheet" href="vendor/ui-font/wght.css">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 <body class="empty" data-tab="trips">
 
 <section id="trips" aria-label="行程">
   <header>
-    <label id="yearPick"><select id="year" aria-label="年份"></select></label>
+    <div id="tripsTop">
+      <label id="yearPick"><select id="year" aria-label="年份"></select></label>
+      <button class="btn goHome" type="button">← 重新匯入</button>
+    </div>
     <label id="onlyPick">只看<select id="only"></select></label>
     <p id="sum"></p>
     <button class="btn checkTrips">檢查行程</button>
@@ -108,6 +111,7 @@
       <button class="btn" id="undo" hidden>還原手動修改</button>
       <label class="btn"><input type="file" class="file" multiple>換一份時間軸</label>
       <button class="btn byPhoto">用照片重排行程</button>
+      <button class="btn quiet goHome" type="button">回到首頁</button>
     </div></details>
   </div>
   <footer>
@@ -183,4 +187,4 @@
 <dialog id="done" aria-label="匯出完成"><div id="result"></div><p></p><div class="acts"><button class="btn main" id="share" hidden>存到相簿或分享</button><a class="btn main">下載</a><button class="btn" id="back" autofocus>回到編輯</button></div></dialog>
 <div id="drop" hidden>放開就會匯入這個檔案</div>
 <div id="toast" role="alert" hidden></div>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>

@@ -668,17 +668,37 @@ addEventListener('dragenter', e => { if (!busy && e.dataTransfer.types.includes(
 addEventListener('dragleave', () => { over = Math.max(0, over - 1); if (!over) $('#drop').hidden = true; });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', guard(async e => { e.preventDefault(); over = 0; $('#drop').hidden = true; const x = [...e.dataTransfer.files]; if (!busy) await (x.some(isPic) ? addPhotos(x) : open(x)); }));
-guard(async () => {
-  tab('trips', true); pasting();
-  const old = await globalThis.caches?.open('timeline').then(c => c.match('file')).catch(() => null);
-  if (old) { $('#keep').checked = true; return open([new File([await old.blob()], 'Timeline.json')]); }
+let globeId = 0;
+async function startGlobe() {
+  const me = ++globeId;
   await recap.setView({ w: 1920, h: 1080, pr: 1, style: 'satellite' });
+  if (raw || me !== globeId) return;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let sec = 0, prev = 0;
   requestAnimationFrame(function spin(now) {
-    if (raw) return;
+    if (raw || me !== globeId) return;
     if (recap.globe(sec) && !still) sec += Math.min(.05, (now - prev) / 1000);
     prev = now;
     requestAnimationFrame(spin);
   });
+}
+async function goHome() {
+  if (busy) return;
+  pause(); clearTimeout(timer); prepId++; $('#prep').hidden = true; $('#toast').hidden = true;
+  for (const p of photos) if (p.img) { p.img.close(); URL.revokeObjectURL(p.url); p.img = p.url = null; }
+  raw = fixed = trip = lastData = home = null; photos = []; shown = []; byPhoto = false; picked = false;
+  $('#keep').checked = false;
+  await globalThis.caches?.open('timeline').then(c => c.delete('file')).catch(() => {});
+  document.body.classList.remove('byphoto');
+  document.body.classList.add('empty');
+  history.replaceState(null, '', location.pathname);
+  await startGlobe();
+}
+for (const b of $$('.goHome')) b.onclick = guard(goHome);
+
+guard(async () => {
+  tab('trips', true); pasting();
+  const old = await globalThis.caches?.open('timeline').then(c => c.match('file')).catch(() => null);
+  if (old) { $('#keep').checked = true; return open([new File([await old.blob()], 'Timeline.json')]); }
+  await startGlobe();
 })();
