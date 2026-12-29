@@ -7,12 +7,64 @@ export async function readShot(file) {
   return await get(131072) ?? (/\.hei[cf]$/i.test(file.name) ? await get(file.size) : null);
 }
 const zoneOf = m => (m < 0 ? '-' : '+') + [Math.abs(m) / 60, Math.abs(m) % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':');
-// iPhone 捷徑的結果：第一行 timeline-recap，之後每行「時間 緯度 經度」，沒有位置的照片只有時間
+// iPhone 捷徑的結果：第一行 timeline-recap，之後每行可為 Metadata Dictionary JSON 或舊格式「時間 緯度 經度」
 export function readList(text, from = '', to = '9') {
   if (!text.startsWith('timeline-recap')) return null;
   const out = [];
   for (const l of text.split('\n').slice(1)) {
-    const m = l.trim().match(/^(\d{3,4})(-\S+) (-?[\d.,]+) (-?[\d.,]+)$/); if (!m) continue;
+    const s = l.trim(); if (!s) continue;
+    if (s[0] === '{') {
+      let d;
+      try { d = JSON.parse(s); } catch {
+        d = {};
+        for (const k of ['{GPS}', '{Exif}', '{TIFF}', '{IPTC}']) {
+          const m = s.match(new RegExp(`"${k.replace(/[{}]/g, '\\$&')}":(\\{[^{}]*\\})`));
+          if (m) try { d[k] = JSON.parse(m[1]); } catch {}
+        }
+        if (!d['{GPS}']) continue;
+      }
+      const g = d['{GPS}']; if (!g) continue;
+      const rawLat = +g.Latitude, rawLng = +g.Longitude;
+      const lat = String(g.LatitudeRef ?? '').toUpperCase() === 'S' ? -Math.abs(rawLat) : rawLat;
+      const lng = String(g.LongitudeRef ?? '').toUpperCase() === 'W' ? -Math.abs(rawLng) : rawLng;
+      if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng) && !(g.HPositioningError > 5000))) continue;
+      const ex = d['{Exif}'] ?? {}, tf = d['{TIFF}'] ?? {}, ip = d['{IPTC}'] ?? {};
+      const m = String(ex.DateTimeOriginal ?? ex.DateTimeDigitized ?? tf.DateTime ?? '').match(/^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/);
+      let local = m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}` : '';
+      if (!local && /^\d{8}$/.test(ip.DateCreated) && /^\d{6}/.test(ip.TimeCreated)) {
+        const dc = ip.DateCreated, tc = ip.TimeCreated;
+        local = `${dc.slice(0, 4)}-${dc.slice(4, 6)}-${dc.slice(6, 8)}T${tc.slice(0, 2)}:${tc.slice(2, 4)}:${tc.slice(4, 6)}`;
+      }
+      const gpsDay = g.DateStamp ? String(g.DateStamp).replaceAll(':', '-') : '';
+      const gpsTime = g.TimeStamp ? String(g.TimeStamp).slice(0, 8) : '';
+      const gpsUtc = /^\d{4}-\d\d-\d\d$/.test(gpsDay) && /^\d\d:\d\d:\d\d$/.test(gpsTime) ? Date.parse(`${gpsDay}T${gpsTime}Z`) : NaN;
+      let zone = String(ex.OffsetTimeOriginal ?? ex.OffsetTimeDigitized ?? ex.OffsetTime ?? '').match(/^[+-]\d\d:\d\d$/)?.[0];
+      let time;
+      if (local) {
+        const localUtc = Date.parse(local + 'Z'); if (!localUtc) continue;
+        if (!zone) {
+          let z = Math.round((localUtc - gpsUtc) / 9e5) * 15;
+          if (!(Math.abs(z) <= 840)) {
+            z = -new Date(local).getTimezoneOffset();
+            const near = Math.round(lng / 15) * 60;
+            if (Math.abs(near - z) > 150) z = near;
+          }
+          zone = zoneOf(z);
+        }
+        time = Date.parse(local + zone);
+      } else if (gpsUtc) {
+        const z = Math.round(lng / 15) * 60;
+        zone = zoneOf(z);
+        time = gpsUtc;
+        local = new Date(time + z * 6e4).toISOString().slice(0, 19);
+      } else continue;
+      if (!time) continue;
+      const iso = local + zone;
+      const speed = +g.Speed * ({ M: 1.609, N: 1.852 }[String(g.SpeedRef ?? '').toUpperCase()] ?? 1);
+      if (iso.slice(0, 10) >= from && iso.slice(0, 10) <= to) out.push({ iso, time, lat, lng, ...(speed > 0 ? { speed } : {}) });
+      continue;
+    }
+    const m = s.match(/^(\d{3,4})(-\S+) (-?[\d.,]+) (-?[\d.,]+)$/); if (!m) continue;
     const time = Date.parse((+m[1] < 1000 ? +m[1] + 1911 : m[1]) + m[2].replace(/([+-]\d\d)(\d\d)$/, '$1:$2')), [lat, lng] = [m[3], m[4]].map(x => +x.replace(',', '.')); // 有些地區的小數點是逗號；民國年加回來
     if (!time || !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng))) continue;
     // 捷徑只給得出手機現在的時區；離得遠的地方用經度推，日期才不會差一天

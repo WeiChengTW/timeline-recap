@@ -86,6 +86,28 @@ for (const l of [roll, lone]) assert.deepEqual(buildTrips(parseTimeline(photoTim
 assert.equal(readList('隨便貼的'), null);
 assert.deepEqual(readList(['timeline-recap', '2026-03-01T10:00:00+08:00 25.04 121.53', '2026-03-02T10:00:00+08:00  ', '115-03-03T10:00:00+0800 25,04 121,53', '2026-03-05T02:00:00+08:00 40.7 -74.0', '2027-01-01T09:00:00+08:00 25 121'].join('\n'), '2026-01-01', '2026-12-31').map(p => [p.iso.slice(0, 10), p.lat]), [['2026-03-01', 25.04], ['2026-03-03', 25.04], ['2026-03-04', 40.7]]);
 assert.deepEqual(readList(['timeline-recap', '2026-05-01T10:00:00+08:00 25.04 121.53', '2025-12-20T09:00:00+08:00 22.99 120.2', '2026-02-01T10:00:00+08:00 24.15 120.67'].join('\n')).map(p => p.iso.slice(0, 10)), ['2025-12-20', '2026-02-01', '2026-05-01']);
+// 新版零迴圈 Metadata Dictionary JSON 格式：含 N/S E/W、原始時區、任意鍵順序、重複 "_" 鍵、車速、無 GPS 與誤差過大略過
+{
+  const metaLines = [
+    'timeline-recap',
+    JSON.stringify({ '{Exif}': { DateTimeOriginal: '2026:10:18 17:00:52', OffsetTimeOriginal: '+09:00' }, '{GPS}': { Latitude: 34.7073, Longitude: 135.4991, LatitudeRef: 'N', LongitudeRef: 'E' } }),
+    JSON.stringify({ '{Exif}': { DateTimeOriginal: '2026:09:05 14:23:22', OffsetTimeOriginal: '+08:00' } }),
+    '{"_":0,"_":0,"{GPS}":{"Latitude":33.8688,"LatitudeRef":"S","Longitude":70.6693,"LongitudeRef":"W","Speed":120,"SpeedRef":"K"},"{Exif}":{"DateTimeOriginal":"2026:09:10 09:30:00","OffsetTimeOriginal":"-03:00"}}',
+    JSON.stringify({ '{Exif}': { DateTimeOriginal: '2026:09:12 10:00:00' }, '{GPS}': { Latitude: 35.68, LatitudeRef: 'N', Longitude: 139.76, LongitudeRef: 'E', DateStamp: '2026:09:12', TimeStamp: '01:00:00' } }),
+    JSON.stringify({ '{Exif}': { DateTimeOriginal: '2026:09:15 10:00:00', OffsetTimeOriginal: '+08:00' }, '{GPS}': { Latitude: 25.04, LatitudeRef: 'N', Longitude: 121.53, LongitudeRef: 'E', HPositioningError: 8000 } }),
+    JSON.stringify({ '{MakerApple}': { '51': { a: { b: 'c=' } } }, '{Exif}': { DateTimeOriginal: '2026:09:20 08:15:00', OffsetTimeOriginal: '+08:00' }, '{GPS}': { Latitude: 25.03, LatitudeRef: 'N', Longitude: 121.56, LongitudeRef: 'E' } }),
+    '{"_":0},"51":12},"a":1,"{GPS}":{"Latitude":22.99,"LatitudeRef":"N","Longitude":120.2,"LongitudeRef":"E"},"{Exif}":{"DateTimeOriginal":"2026:09:25 12:00:00","OffsetTimeOriginal":"+08:00"}}',
+    JSON.stringify({ '{Exif}': { DateTimeOriginal: '2027:01:02 10:00:00', OffsetTimeOriginal: '+08:00' }, '{GPS}': { Latitude: 25.04, LatitudeRef: 'N', Longitude: 121.53, LongitudeRef: 'E' } }),
+  ].join('\n');
+  const got = readList(metaLines, '2026-01-01', '2026-12-31');
+  assert.deepEqual(got.map(p => [p.iso, p.lat, p.lng, p.speed]), [
+    ['2026-09-10T09:30:00-03:00', -33.8688, -70.6693, 120],
+    ['2026-09-12T10:00:00+09:00', 35.68, 139.76, undefined],
+    ['2026-09-20T08:15:00+08:00', 25.03, 121.56, undefined],
+    ['2026-09-25T12:00:00+08:00', 22.99, 120.2, undefined],
+    ['2026-10-18T17:00:52+09:00', 34.7073, 135.4991, undefined],
+  ]);
+}
 // 車上拍的（在路上、或有車速）不算去過；舊位置不算；有車速就用來猜；手動加的站當天回家
 {
   const P = (iso, lat, lng, x) => ({ iso: iso + ':00+08:00', time: Date.parse(iso + ':00+08:00'), lat, lng, ...x }), tp = [25.04, 121.53], tn = [22.99, 120.2];

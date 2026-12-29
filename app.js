@@ -1,5 +1,5 @@
 import { parseTimeline, segments, merge, repair, buildTrips, nameAt, adminOf } from './core.js';
-import { readShot, homes, photoTimeline, readList } from './photo.js?v=3';
+import { readShot, homes, photoTimeline, readList } from './photo.js?v=5';
 import { findBeat, findChorus } from './beat.js';
 import { unzip } from './zip.js';
 import { Recap, loadAssets, vehicleSvg, sources, COLORS, MONTHS } from './render.js';
