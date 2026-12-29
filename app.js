@@ -1,5 +1,5 @@
 import { parseTimeline, segments, merge, repair, buildTrips, nameAt, adminOf } from './core.js';
-import { readShot, homes, photoTimeline, readList, readBatch, mergeShots } from './photo.js?v=6';
+import { readShot, homes, photoTimeline, readList, readBatch, mergeShots, dateChunks } from './photo.js?v=7';
 import { findBeat, findChorus } from './beat.js';
 import { unzip } from './zip.js';
 import { Recap, loadAssets, vehicleSvg, sources, COLORS, MONTHS } from './render.js';
@@ -589,21 +589,24 @@ $('#when').replaceChildren(...[0, 1, 2, 3].map(i => el('option', { value: year -
 $('#whenFrom').value = `${year}-01-01`; $('#whenTo').value = `${year}-12-31`;
 $('#when').onchange = e => { const y = e.target.value; $('#whenDays').hidden = !!y; if (y) { $('#whenFrom').value = `${y}-01-01`; $('#whenTo').value = `${y}-12-31`; } };
 const DETAIL_NOTE = {
-  '^.{13}': '不漏掉當日來回與短途行程。照片多時，一整年可能要跑半小時到一小時。',
-  '^.{12}': '早上、白天、晚上各抓一張，速度快兩三倍，偶爾可能漏掉白天的短途當日來回。',
-  '^.{10}': '每天只抓一張，速度最快。過夜與多日旅行不會漏，但當日來回可能會漏掉。',
+  '1260': '每 10 天隨機抽樣最多 35 張（整年最多約 1,260 張），1 次跑完不用來回，也不易被單趟爆拍搶光名額。照片多時請先關閉「低耗電模式」。',
+  '630': '每 10 天隨機抽樣最多 18 張（整年最多約 630 張），速度更快、舊機或低記憶體時較不易閃退。',
 };
 const syncDetail = () => { $('#detailNote').textContent = DETAIL_NOTE[$('#detail').value] ?? ''; };
 $('#detail').onchange = syncDetail; syncDetail();
-const BATCH_LIMIT = 400;
+const BATCH_LIMIT = 400, PARTS = 3, DEFAULT_BUDGET = 1260;
 const addDay = d => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
 const runShortcut = (a, b) => {
-  location.href = `shortcuts://run-shortcut?name=TravelRecap&input=text&text=${encodeURIComponent(a + '\n' + addDay(b) + '\n' + $('#detail').value)}`;
+  const chunks = dateChunks(a, b, PARTS);
+  const budget = +$('#detail').value || DEFAULT_BUDGET;
+  const limit = Math.max(15, Math.min(400, Math.round(budget / chunks.length)));
+  const payload = [limit, ...chunks.map(([s, e]) => `${s}|${addDay(e)}`)].join('\n');
+  location.href = `shortcuts://run-shortcut?name=TravelRecap&input=text&text=${encodeURIComponent(payload)}`;
 };
 $('#runShort').onclick = guard(() => {
   const a = $('#whenFrom').value, b = $('#whenTo').value; $('#whenTo').setCustomValidity(!a || !b || a > b ? '結束日要在開始日之後' : ''); if (!$('#whenTo').reportValidity()) return;
   localStorage.recapRange = JSON.stringify([a, b]);
-  localStorage.recapBatch = JSON.stringify({ from: a, to: b, cur: a, batch: 1, shots: [] });
+  localStorage.removeItem('recapBatch');
   runShortcut(a, b);
 });
 async function finishShots(got) {

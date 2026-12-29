@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import { km, parseTimeline, segments, merge, repair, buildTrips, adminOf } from './core.js';
 import { findBeat, findChorus } from './beat.js';
-import { readShot, homes, guess, photoTimeline, readList, readBatch, mergeShots } from './photo.js';
+import { readShot, homes, guess, photoTimeline, readList, readBatch, mergeShots, dateChunks } from './photo.js';
 const admin = JSON.parse(fs.readFileSync(new URL('./data/admin1.json', import.meta.url)));
 assert.equal(adminOf({ lat: 22.99, lng: 120.2 }, admin).n, '臺南市');
 assert.equal(adminOf({ lat: 26.2, lng: 127.7 }, admin).c, 'JP');
@@ -117,6 +117,20 @@ assert.deepEqual(readList(['timeline-recap', '2026-05-01T10:00:00+08:00 25.04 12
   const b1 = readList('timeline-recap\n#batch 400 2026-02-14\n2026-02-14T10:00:00+08:00 25.04 121.53\n2026-01-10T09:00:00+08:00 22.99 120.20', '2026-01-01', '2026-12-31');
   const b2 = readList('timeline-recap\n#batch 120 2026-03-01\n2026-02-14T10:00:00+08:00 25.04 121.53\n2026-03-01T15:00:00+08:00 34.69 135.50', '2026-01-01', '2026-12-31');
   assert.deepEqual(mergeShots(b1, b2).map(p => p.iso.slice(0, 10)), ['2026-01-10', '2026-02-14', '2026-03-01']);
+}
+// 分段日期切片 dateChunks：月 / 半月 / 旬、閏年與局部區間
+{
+  const m1 = dateChunks('2026-01-01', '2026-12-31', 1);
+  assert.equal(m1.length, 12);
+  assert.deepEqual([m1[0], m1[1], m1[11]], [['2026-01-01', '2026-01-31'], ['2026-02-01', '2026-02-28'], ['2026-12-01', '2026-12-31']]);
+  const m2 = dateChunks('2026-01-01', '2026-12-31', 2);
+  assert.equal(m2.length, 24);
+  assert.deepEqual([m2[0], m2[1], m2[3]], [['2026-01-01', '2026-01-15'], ['2026-01-16', '2026-01-31'], ['2026-02-16', '2026-02-28']]);
+  const m3 = dateChunks('2026-01-01', '2026-12-31', 3);
+  assert.equal(m3.length, 36);
+  assert.deepEqual([m3[0], m3[1], m3[2], m3[5]], [['2026-01-01', '2026-01-10'], ['2026-01-11', '2026-01-20'], ['2026-01-21', '2026-01-31'], ['2026-02-21', '2026-02-28']]);
+  assert.deepEqual(dateChunks('2024-02-15', '2024-03-05', 3), [['2024-02-15', '2024-02-20'], ['2024-02-21', '2024-02-29'], ['2024-03-01', '2024-03-05']]);
+  assert.deepEqual(dateChunks('2026-09-12', '2026-09-18', 3), [['2026-09-12', '2026-09-18']]);
 }
 // 車上拍的（在路上、或有車速）不算去過；舊位置不算；有車速就用來猜；手動加的站當天回家
 {

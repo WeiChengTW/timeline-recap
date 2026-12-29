@@ -86,6 +86,25 @@ export function mergeShots(a, b) {
   for (const p of [...a, ...b]) seen.set(`${p.time}|${p.lat.toFixed(5)}|${p.lng.toFixed(5)}`, p);
   return [...seen.values()].sort((x, y) => x.time - y.time);
 }
+// 把含頭含尾的日期區間 [from, to] 切成按月、半月或旬（每 10 天）的區段
+export function dateChunks(from, to, partsPerMonth = 1) {
+  const [fy, fm] = from.split('-').map(Number), [ty, tm] = to.split('-').map(Number);
+  const pad = n => String(n).padStart(2, '0');
+  const out = [];
+  for (let y = fy, m = fm; y < ty || (y === ty && m <= tm);) {
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const spans = partsPerMonth === 3 ? [[1, 10], [11, 20], [21, last]]
+      : partsPerMonth === 2 ? [[1, 15], [16, last]]
+      : [[1, last]];
+    for (const [d1, d2] of spans) {
+      const a = `${y}-${pad(m)}-${pad(d1)}`, b = `${y}-${pad(m)}-${pad(d2)}`;
+      if (b < from || a > to) continue;
+      out.push([a < from ? from : a, b > to ? to : b]);
+    }
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  return out;
+}
 export function exif(b) {
   let o = -1;
   for (let i = 0; i < b.length - 14; i++) if (b[i] === 69 && b[i + 1] === 120 && b[i + 2] === 105 && b[i + 3] === 102 && !b[i + 4] && !b[i + 5] && (b[i + 6] === 73 || b[i + 6] === 77) && b[i + 7] === b[i + 6]) { o = i + 6; break; } // 「Exif」後面接 II 或 MM
