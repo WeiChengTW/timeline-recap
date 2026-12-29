@@ -22,9 +22,10 @@ def when(group, mode, code=None, v=None, **p):  # 如果 0、否則 1、結束 2
     if code: p.update(WFCondition=code, WFInput={'Type': 'Variable', 'Variable': ref(v)})
     return act('conditional', GroupingIdentifier=uid(group), WFControlFlowMode=mode, **p)
 
-# 零迴圈批次讀取 Metadata Dictionary：
+# 零迴圈分批讀取 Metadata Dictionary（每批上限 400 張，避免大相簿在 iOS 爆記憶體 OOM）：
 # - 查 Metadata Dictionary 走本機 EXIF（不觸發 CLGeocoder，不受 50 次/分鐘限速）
-# - 0 個 Repeat with Each 迴圈，避開捷徑迴圈開銷與 O(G*N) 切片問題
+# - 0 個 Repeat with Each 迴圈，避開捷徑迴圈開銷與記憶體累積
+# - 第 2 行輸出 `#batch <張數> <最後一張日期>`，由網站自動合併並續讀下一批
 # - 保留原始拍攝時區（OffsetTimeOriginal）與選填車速（Speed），交給網站 photo.js 解析
 actions = [
     act('text.split', 'days', text=ref({'Type': 'ExtensionInput'}), WFTextSeparator='New Lines'),
@@ -32,23 +33,28 @@ actions = [
     act('detect.date', 'from', WFInput=ref(out('a', 'Item from List'))),
     act('getitemfromlist', 'b', WFInput=ref(out('days', 'Split Text')), WFItemSpecifier='Item At Index', WFItemIndex=2),
     act('detect.date', 'to', WFInput=ref(out('b', 'Item from List'))),
-    act('filter.photos', 'pics', WFContentItemSortProperty='Date Taken', WFContentItemSortOrder='Oldest First', WFContentItemFilter={
-        'WFSerializationType': 'WFContentPredicateTableTemplate',
-        'Value': {'WFActionParameterFilterPrefix': 1, 'WFContentPredicateBoundedDate': False, 'WFActionParameterFilterTemplates': [
-            row('Date Taken', 1003, {'Date': ref(out('from', 'Dates')), 'AnotherDate': ref(out('to', 'Dates'))}),
-            row('Is a Screenshot', 4, {'Bool': False, 'Unit': 4}),
-            row('Media Type', 4, {'Enumeration': {'Value': 'Image', 'WFSerializationType': 'WFStringSubstitutableState'}}),
-            row('File Extension', 5, {'String': 'png', 'Unit': 4})]}}),
+    act('filter.photos', 'pics', WFContentItemSortProperty='Date Taken', WFContentItemSortOrder='Oldest First',
+        WFContentItemLimitEnabled=True, WFContentItemLimitNumber=400,
+        WFContentItemFilter={
+            'WFSerializationType': 'WFContentPredicateTableTemplate',
+            'Value': {'WFActionParameterFilterPrefix': 1, 'WFContentPredicateBoundedDate': False, 'WFActionParameterFilterTemplates': [
+                row('Date Taken', 1003, {'Date': ref(out('from', 'Dates')), 'AnotherDate': ref(out('to', 'Dates'))}),
+                row('Is a Screenshot', 4, {'Bool': False, 'Unit': 4}),
+                row('Media Type', 4, {'Enumeration': {'Value': 'Image', 'WFSerializationType': 'WFStringSubstitutableState'}}),
+                row('File Extension', 5, {'String': 'png', 'Unit': 4})]}}),
     act('count', 'n', WFCountType='Items', WFInput=ref(out('pics', 'Photos')), Input=ref(out('pics', 'Photos'))),
     when('any', 0, 100, out('pics', 'Photos')),
-    act('notification', WFNotificationActionTitle='旅行回顧', WFNotificationActionBody=text('找到 ', out('n', 'Count'), ' 張照片，正在批次讀取時間和位置。')),
+    act('getitemfromlist', 'lastPic', WFInput=ref(out('pics', 'Photos')), WFItemSpecifier='Last Item'),
+    act('properties.images', 'lastDt', WFInput=ref(out('lastPic', 'Item from List')), WFContentItemPropertyName='Date Taken'),
+    act('format.date', 'lastDay', WFDate=text(out('lastDt', 'Date Taken')), WFDateFormatStyle='Custom', WFDateFormat='yyyy-MM-dd'),
+    act('notification', WFNotificationActionTitle='旅行回顧', WFNotificationActionBody=text('本批找到 ', out('n', 'Count'), ' 張照片，正在批次讀取時間和位置。')),
     act('properties.images', 'metas', WFInput=ref(out('pics', 'Photos')), WFContentItemPropertyName='Metadata Dictionary'),
     act('gettext', 'metatxt', WFTextActionText=text(out('metas', 'Metadata Dictionary'))),
     act('text.replace', 'gps_only', WFInput=text(out('metatxt', 'Text')), WFReplaceTextFind=r'(?m)^(?![^\r\n]*"\{GPS\}")[^\r\n]*\r?\n?', WFReplaceTextReplace='', WFReplaceTextRegularExpression=True, WFReplaceTextCaseSensitive=False),
-    act('gettext', 'all', WFTextActionText=text('timeline-recap\n', out('gps_only', 'Updated Text'))),
+    act('gettext', 'all', WFTextActionText=text('timeline-recap\n#batch ', out('n', 'Count'), ' ', out('lastDay', 'Formatted Date'), '\n', out('gps_only', 'Updated Text'))),
     act('setclipboard', WFInput=ref(out('all', 'Text')), WFLocalOnly=True),  # 不經過 iCloud 同步到其他裝置
     when('any', 1),
-    act('gettext', 'empty', WFTextActionText='timeline-recap\n'),
+    act('gettext', 'empty', WFTextActionText='timeline-recap\n#batch 0\n'),
     act('setclipboard', WFInput=ref(out('empty', 'Text')), WFLocalOnly=True),
     when('any', 2),
     act('url', 'site', WFURLActionURL=SITE),

@@ -1,5 +1,5 @@
 import { parseTimeline, segments, merge, repair, buildTrips, nameAt, adminOf } from './core.js';
-import { readShot, homes, photoTimeline, readList } from './photo.js?v=5';
+import { readShot, homes, photoTimeline, readList, readBatch, mergeShots } from './photo.js?v=6';
 import { findBeat, findChorus } from './beat.js';
 import { unzip } from './zip.js';
 import { Recap, loadAssets, vehicleSvg, sources, COLORS, MONTHS } from './render.js';
@@ -595,20 +595,46 @@ const DETAIL_NOTE = {
 };
 const syncDetail = () => { $('#detailNote').textContent = DETAIL_NOTE[$('#detail').value] ?? ''; };
 $('#detail').onchange = syncDetail; syncDetail();
+const BATCH_LIMIT = 400;
+const addDay = d => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+const runShortcut = (a, b) => {
+  location.href = `shortcuts://run-shortcut?name=TravelRecap&input=text&text=${encodeURIComponent(a + '\n' + addDay(b) + '\n' + $('#detail').value)}`;
+};
 $('#runShort').onclick = guard(() => {
   const a = $('#whenFrom').value, b = $('#whenTo').value; $('#whenTo').setCustomValidity(!a || !b || a > b ? '結束日要在開始日之後' : ''); if (!$('#whenTo').reportValidity()) return;
   localStorage.recapRange = JSON.stringify([a, b]);
-  const next = new Date(b + 'T12:00:00Z'); next.setUTCDate(next.getUTCDate() + 1); // 捷徑比到當天零點，多給一天，回來再剪掉
-  location.href = `shortcuts://run-shortcut?name=TravelRecap&input=text&text=${encodeURIComponent(a + '\n' + next.toISOString().slice(0, 10) + '\n' + $('#detail').value)}`;
+  localStorage.recapBatch = JSON.stringify({ from: a, to: b, cur: a, batch: 1, shots: [] });
+  runShortcut(a, b);
 });
-async function takeList(text) {
-  let range = []; try { range = JSON.parse(localStorage.recapRange ?? '[]'); } catch { /* 沒記到就全部都用 */ }
-  const got = readList(text.trim(), ...range);
-  if (!got) throw new Error('剪貼簿裡不是捷徑的結果。請重新執行捷徑，再回來貼上。');
+async function finishShots(got) {
   if (!got.length) throw new Error('這段時間沒有帶位置的照片。換個日期，或到「設定、隱私權、定位服務、相機」確認有開啟位置。');
+  localStorage.removeItem('recapBatch');
   photos = got; opt.pics = 'none'; picked = false; mine.vehicle = {}; mine.off = {}; setYear(got[0].iso.slice(0, 4) + '–' + got.at(-1).iso.slice(0, 4));
   $('#pasteBox').close(); history.replaceState(null, '', location.pathname);
   askCheck(); await fromPhotos();
+}
+async function takeList(text) {
+  let range = []; try { range = JSON.parse(localStorage.recapRange ?? '[]'); } catch { /* 沒記到就全部都用 */ }
+  const trimmed = text.trim(), got = readList(trimmed, ...range), info = readBatch(trimmed);
+  if (!got) throw new Error('剪貼簿裡不是捷徑的結果。請重新執行捷徑，再回來貼上。');
+  let st = null; try { st = JSON.parse(localStorage.recapBatch ?? 'null'); } catch { st = null; }
+  const all = st?.shots?.length ? mergeShots(st.shots, got) : got;
+  if (info && info.count >= BATCH_LIMIT && st && st.to) {
+    const nextCur = info.last && info.last > st.cur ? info.last : addDay(info.last || st.cur);
+    if (nextCur <= st.to) {
+      localStorage.recapBatch = JSON.stringify({ ...st, cur: nextCur, batch: st.batch + 1, shots: all });
+      const days = new Set(all.map(p => p.iso.slice(0, 10))).size;
+      $('#psT').textContent = `第 ${st.batch} 批讀好了（已讀到 ${info.last || st.cur}）`;
+      $('#psDesc').textContent = `照片較多，每批最多 ${BATCH_LIMIT} 張才不會閃退。目前已收集 ${all.length} 筆位置（${days} 天），請按下面繼續讀下一批。`;
+      $('#paste').hidden = true; $('#pasteText').hidden = true;
+      $('#pasteNext').hidden = false; $('#pasteNext').textContent = `繼續讀下一批（從 ${nextCur} 起）`;
+      $('#pasteFinish').hidden = !all.length;
+      $('#pasteNext').onclick = guard(() => { history.replaceState(null, '', location.pathname); $('#pasteBox').close(); runShortcut(nextCur, st.to); });
+      $('#pasteFinish').onclick = inBox(() => finishShots(all));
+      return;
+    }
+  }
+  await finishShots(all);
 }
 const inBox = f => async e => { $('#pasteMsg').textContent = ''; try { await f(e); } catch (x) { console.warn(x); if ($('#pasteBox').open) $('#pasteMsg').textContent = x.message; else toast(x.message); } }; // 視窗開著時，提示要寫在視窗裡才看得到
 $('#paste').onclick = inBox(async () => {
@@ -616,7 +642,20 @@ $('#paste').onclick = inBox(async () => {
   await takeList(text);
 });
 $('#pasteText').oninput = inBox(e => { const x = e.target.value; e.target.value = ''; return takeList(x); });
-const pasting = () => { if (location.hash === '#paste' && !$('#pasteBox').open) { $('#byPhoto').close(); $('#pasteBox').showModal(); } };
+const pasting = () => {
+  if (location.hash === '#paste' && !$('#pasteBox').open) {
+    let st = null; try { st = JSON.parse(localStorage.recapBatch ?? 'null'); } catch { st = null; }
+    $('#paste').hidden = false; $('#pasteNext').hidden = true; $('#pasteFinish').hidden = true; $('#pasteMsg').textContent = ''; $('#pasteText').hidden = true;
+    if (st && st.batch > 1) {
+      $('#psT').textContent = `第 ${st.batch} 批照片讀好了`;
+      $('#psDesc').textContent = `按「貼上」，再點浮出來的「貼上」合併這批資料（目前已收集 ${st.shots?.length ?? 0} 筆位置）。`;
+    } else {
+      $('#psT').textContent = '照片的時間和位置讀好了';
+      $('#psDesc').textContent = '按「貼上」，再點浮出來的「貼上」，就會排出行程。只有時間和位置，沒有照片。';
+    }
+    $('#byPhoto').close(); $('#pasteBox').showModal();
+  }
+};
 addEventListener('hashchange', pasting);
 
 // ---------- 開場 ----------

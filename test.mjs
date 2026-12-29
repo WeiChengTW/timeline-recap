@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import { km, parseTimeline, segments, merge, repair, buildTrips, adminOf } from './core.js';
 import { findBeat, findChorus } from './beat.js';
-import { readShot, homes, guess, photoTimeline, readList } from './photo.js';
+import { readShot, homes, guess, photoTimeline, readList, readBatch, mergeShots } from './photo.js';
 const admin = JSON.parse(fs.readFileSync(new URL('./data/admin1.json', import.meta.url)));
 assert.equal(adminOf({ lat: 22.99, lng: 120.2 }, admin).n, '臺南市');
 assert.equal(adminOf({ lat: 26.2, lng: 127.7 }, admin).c, 'JP');
@@ -107,6 +107,16 @@ assert.deepEqual(readList(['timeline-recap', '2026-05-01T10:00:00+08:00 25.04 12
     ['2026-09-25T12:00:00+08:00', 22.99, 120.2, undefined],
     ['2026-10-18T17:00:52+09:00', 34.7073, 135.4991, undefined],
   ]);
+}
+// 分批標頭 #batch 解析與跨批去重合併
+{
+  assert.deepEqual(readBatch('timeline-recap\n#batch 400 2026-02-14\n{}'), { count: 400, last: '2026-02-14' });
+  assert.deepEqual(readBatch('timeline-recap\n#batch 400 115-02-14\n{}'), { count: 400, last: '2026-02-14' });
+  assert.deepEqual(readBatch('timeline-recap\n#batch 0\n'), { count: 0, last: '' });
+  assert.equal(readBatch('timeline-recap\n{}'), null);
+  const b1 = readList('timeline-recap\n#batch 400 2026-02-14\n2026-02-14T10:00:00+08:00 25.04 121.53\n2026-01-10T09:00:00+08:00 22.99 120.20', '2026-01-01', '2026-12-31');
+  const b2 = readList('timeline-recap\n#batch 120 2026-03-01\n2026-02-14T10:00:00+08:00 25.04 121.53\n2026-03-01T15:00:00+08:00 34.69 135.50', '2026-01-01', '2026-12-31');
+  assert.deepEqual(mergeShots(b1, b2).map(p => p.iso.slice(0, 10)), ['2026-01-10', '2026-02-14', '2026-03-01']);
 }
 // 車上拍的（在路上、或有車速）不算去過；舊位置不算；有車速就用來猜；手動加的站當天回家
 {

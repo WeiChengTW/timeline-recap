@@ -74,6 +74,18 @@ export function readList(text, from = '', to = '9') {
   }
   return out.sort((a, b) => a.time - b.time);
 }
+// 捷徑分批模式第 2 行標頭：#batch <本批照片數> [YYYY-MM-DD]
+export function readBatch(text) {
+  const m = text.match(/^timeline-recap[^\n]*\n#batch (\d+)(?: (\d{3,4})-(\d\d)-(\d\d))?/);
+  if (!m) return null;
+  const last = m[2] ? `${+m[2] < 1000 ? +m[2] + 1911 : m[2]}-${m[3]}-${m[4]}` : '';
+  return { count: +m[1], last };
+}
+export function mergeShots(a, b) {
+  const seen = new Map();
+  for (const p of [...a, ...b]) seen.set(`${p.time}|${p.lat.toFixed(5)}|${p.lng.toFixed(5)}`, p);
+  return [...seen.values()].sort((x, y) => x.time - y.time);
+}
 export function exif(b) {
   let o = -1;
   for (let i = 0; i < b.length - 14; i++) if (b[i] === 69 && b[i + 1] === 120 && b[i + 2] === 105 && b[i + 3] === 102 && !b[i + 4] && !b[i + 5] && (b[i + 6] === 73 || b[i + 6] === 77) && b[i + 7] === b[i + 6]) { o = i + 6; break; } // 「Exif」後面接 II 或 MM
